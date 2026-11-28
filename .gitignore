@@ -1,0 +1,12 @@
+# Exclude local SQLite database and JSON state files (contains sensitive Facebook Ads Cookies / Tokens)
+ads_monitor.db
+ads_monitor.db-shm
+ads_monitor.db-wal
+ads_data.json
+
+# Python cache & OS files
+__pycache__/
+*.py[cod]
+*$py.class
+.DS_Store
+.env
