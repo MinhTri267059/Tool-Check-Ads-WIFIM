@@ -16,11 +16,15 @@ const EMPTY_CLEAN_STATE = {
   projects: [],
   scanSnapshots: [],
   printedReports: [],
+  batchReports: [],
   syncLogs: []
 };
 
 let appState = JSON.parse(JSON.stringify(EMPTY_CLEAN_STATE));
 let currentProjectId = "";
+let monitorScope = "__ALL__"; // '__ALL__' for aggregate view across all projects, or a specific project.id
+let currentBatchId = "";
+let currentBatchItemFilter = "all"; // 'all' | 'draft' | 'pending_approval' | 'approved'
 let currentAuthMode = "cookie";
 
 // Active table columns state
@@ -257,6 +261,30 @@ function formatIsoToVNDate(isoStr) {
   return `${parts[2]}/${parts[1]}/${parts[0]}`;
 }
 
+function getLocalIsoDate(d = new Date()) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function getLocalTimeHM(d = new Date()) {
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  return `${hh}:${mm}`;
+}
+
+function formatDateTimeRangeLabel(startDate, startTime, endDate, endTime) {
+  const sDate = formatIsoToVNDate(startDate || "");
+  const eDate = formatIsoToVNDate(endDate || "");
+  const sTime = String(startTime || "").trim();
+  const eTime = String(endTime || "").trim();
+  if (sTime || eTime) {
+    return `${sDate} ${sTime || "00:00"} – ${eDate} ${eTime || "23:59"}`;
+  }
+  return `${sDate} – ${eDate}`;
+}
+
 function normalizeActId(rawId) {
   const trimmed = String(rawId || "").trim();
   const digits = trimmed.replace(/[^0-9]/g, "");
@@ -297,6 +325,10 @@ async function initApp() {
   }
 
   currentProjectId = appState.projects.length > 0 ? appState.projects[0].id : "";
+  monitorScope = appState.projects.length > 0 ? "__ALL__" : "";
+  if (!Array.isArray(appState.batchReports)) appState.batchReports = [];
+  currentBatchId = appState.batchReports.length > 0 ? appState.batchReports[0].id : "";
+  refreshDatePresetDropdownLabels();
   populateProjectSelectors();
   syncDateControlsFromProject();
   loadProjectIntoEditor();
@@ -341,6 +373,8 @@ async function clearAllAppData() {
   localStorage.removeItem("seline_ads_state_v3_clean");
   appState = JSON.parse(JSON.stringify(EMPTY_CLEAN_STATE));
   currentProjectId = "";
+  monitorScope = "";
+  currentBatchId = "";
 
   try {
     await fetch("/api/reset", { method: "POST" });
@@ -363,27 +397,9 @@ function getAccountById(accId) {
   return (appState.accounts || []).find((a) => a.id === accId);
 }
 
-// Compute aggregated metrics for a project (only active/report-included ad groups)
-function computeProjectTotals(project) {
-  if (!project) {
-    return {
-      spend: 0,
-      messages: 0,
-      gmv: 0,
-      orders: 0,
-      roas: "0.00",
-      engagement: 0,
-      reach: 0,
-      impressions: 0,
-      cpr: 0,
-      avgCpc: 0,
-      avgCpm: 0,
-      avgCtr: "0.00",
-      groups: []
-    };
-  }
-
-  const groups = (project.adGroups || []).filter((g) => g.includeInReport !== false);
+// Compute aggregated metrics from any list of adGroups
+function computeTotalsFromAdGroups(adGroupsList) {
+  const groups = (adGroupsList || []).filter((g) => g.includeInReport !== false);
   let spend = 0;
   let messages = 0;
   let gmv = 0;
@@ -443,6 +459,108 @@ function computeProjectTotals(project) {
   };
 }
 
+// Compute aggregated metrics for a project (only active/report-included ad groups)
+function computeProjectTotals(project) {
+  if (!project) {
+    return computeTotalsFromAdGroups([]);
+  }
+  return computeTotalsFromAdGroups(project.adGroups || []);
+}
+
+// Build unified Monitor view context supporting both "__ALL__" (Tổng tất cả dự án) and specific project
+function getMonitorViewContext() {
+  const allProjects = appState.projects || [];
+  if (allProjects.length === 0) return null;
+
+  const isAll = monitorScope === "__ALL__" || !allProjects.some((p) => p.id === monitorScope);
+
+  if (isAll) {
+    const decoratedGroups = [];
+    const allDaily = [];
+    const prevAgg = { spend: 0, messages: 0, gmv: 0, engagement: 0, reach: 0, impressions: 0 };
+
+    for (const p of allProjects) {
+      const acc = getAccountById(p.accountId);
+      const accName = acc ? acc.name : p.accountId;
+      for (const ag of p.adGroups || []) {
+        decoratedGroups.push({
+          ...ag,
+          _projectId: p.id,
+          _projectName: p.name,
+          _accountId: p.accountId,
+          _accountName: accName
+        });
+      }
+      for (const d of p.dailyMetrics || []) {
+        allDaily.push({
+          ...d,
+          _projectId: p.id,
+          _projectName: p.name
+        });
+      }
+      const pm = p.prevMetrics || {};
+      prevAgg.spend += Number(pm.spend) || 0;
+      prevAgg.messages += Number(pm.messages) || 0;
+      prevAgg.gmv += Number(pm.gmv) || 0;
+      prevAgg.engagement += Number(pm.engagement) || 0;
+      prevAgg.reach += Number(pm.reach) || 0;
+      prevAgg.impressions += Number(pm.impressions) || 0;
+    }
+
+    const totals = computeTotalsFromAdGroups(decoratedGroups);
+    const refProj = allProjects[0];
+    const activeRange =
+      document.getElementById("active-date-range-label")?.textContent ||
+      refProj?.dateRange ||
+      "";
+
+    return {
+      isAll: true,
+      project: null,
+      projects: allProjects,
+      adGroups: decoratedGroups,
+      dailyMetrics: allDaily,
+      totals,
+      prevMetrics: prevAgg,
+      dateRange: activeRange,
+      compareStartDate: refProj?.compareStartDate || "",
+      compareEndDate: refProj?.compareEndDate || ""
+    };
+  }
+
+  const project = allProjects.find((p) => p.id === monitorScope) || allProjects[0];
+  const acc = getAccountById(project.accountId);
+  const accName = acc ? acc.name : project.accountId;
+  const decoratedGroups = (project.adGroups || []).map((ag) => ({
+    ...ag,
+    _projectId: project.id,
+    _projectName: project.name,
+    _accountId: project.accountId,
+    _accountName: accName
+  }));
+  const totals = computeProjectTotals(project);
+  return {
+    isAll: false,
+    project,
+    projects: [project],
+    adGroups: decoratedGroups,
+    dailyMetrics: project.dailyMetrics || [],
+    totals,
+    prevMetrics: project.prevMetrics || {
+      spend: totals.spend,
+      messages: totals.messages,
+      engagement: totals.engagement,
+      reach: totals.reach,
+      impressions: totals.impressions,
+      cpr: totals.cpr,
+      gmv: totals.gmv
+    },
+    dateRange: project.dateRange || "",
+    compareStartDate: project.compareStartDate || "",
+    compareEndDate: project.compareEndDate || ""
+  };
+}
+
 // Format increase/decrease badge vs previous period
 function buildDeltaBadge(currentVal, prevVal) {
   const curr = Number(currentVal) || 0;
@@ -459,9 +577,9 @@ function buildDeltaBadge(currentVal, prevVal) {
   return `<span class="delta-pill ${pillClass}" title="So với kỳ trước (${fmtVN(prev)})">${arrow} ${sign}${pct}%</span>`;
 }
 
-// Switch between top-level views: 'monitor' | 'accounts' | 'report' | 'archives'
+// Switch between top-level views: 'monitor' | 'accounts' | 'report' | 'batch' | 'archives'
 function switchTab(tabName) {
-  const views = ["monitor", "accounts", "report", "archives"];
+  const views = ["monitor", "accounts", "report", "batch", "archives"];
   for (const v of views) {
     const section = document.getElementById(`view-${v}`);
     const navBtn = document.getElementById(`nav-btn-${v}`);
@@ -476,16 +594,49 @@ function switchTab(tabName) {
 }
 
 function populateProjectSelectors() {
+  const projects = appState.projects || [];
+  if (projects.length > 0 && !currentProjectId) {
+    currentProjectId = projects[0].id;
+  }
+  if (projects.length > 0 && monitorScope !== "__ALL__" && !projects.some((p) => p.id === monitorScope)) {
+    monitorScope = "__ALL__";
+  }
+
+  const buildScopeOptionsHtml = () => {
+    if (projects.length === 0) {
+      return `<option value="">-- Chưa có dự án (Nhấn + Tạo dự án) --</option>`;
+    }
+    const allOpt = `<option value="__ALL__" ${monitorScope === "__ALL__" ? "selected" : ""}>📊 Xem Tổng (Tất cả ${projects.length} dự án)</option>`;
+    const projOpts = projects
+      .map(
+        (p) =>
+          `<option value="${escapeHtml(p.id)}" ${monitorScope === p.id ? "selected" : ""}>📁 Dự án: ${escapeHtml(p.name)}</option>`
+      )
+      .join("");
+    return allOpt + projOpts;
+  };
+
   const globalSelect = document.getElementById("global-project-select");
   if (globalSelect) {
-    if (appState.projects.length === 0) {
-      globalSelect.innerHTML = `<option value="">-- Chưa có dự án (Nhấn + Tạo dự án) --</option>`;
+    globalSelect.innerHTML = buildScopeOptionsHtml();
+  }
+
+  const tableScopeSelect = document.getElementById("table-project-scope-select");
+  if (tableScopeSelect) {
+    tableScopeSelect.innerHTML = buildScopeOptionsHtml();
+  }
+
+  const reportProjSelect = document.getElementById("edit-report-project-select");
+  if (reportProjSelect) {
+    if (projects.length === 0) {
+      reportProjSelect.innerHTML = `<option value="">-- Chưa có dự án --</option>`;
     } else {
-      globalSelect.innerHTML = appState.projects
-        .map(
-          (p) =>
-            `<option value="${escapeHtml(p.id)}" ${p.id === currentProjectId ? "selected" : ""}>Dự án: ${escapeHtml(p.name)}</option>`
-        )
+      const curProj = getCurrentProject();
+      reportProjSelect.innerHTML = projects
+        .map((p) => {
+          const acc = getAccountById(p.accountId);
+          return `<option value="${escapeHtml(p.id)}" ${curProj && p.id === curProj.id ? "selected" : ""}>${escapeHtml(p.name)} · TK: ${escapeHtml(acc ? acc.name : p.accountId)}</option>`;
+        })
         .join("");
     }
   }
@@ -507,35 +658,147 @@ function populateProjectSelectors() {
 
   const countLabel = document.getElementById("top-accounts-count-label");
   if (countLabel) {
-    countLabel.textContent = `${appState.accounts.length} tài khoản · ${appState.projects.length} dự án`;
+    countLabel.textContent = `${appState.accounts.length} tài khoản · ${projects.length} dự án`;
   }
+
+  renderScopeSwitcherBars();
 }
 
-function onSelectProject(projectId) {
-  if (!projectId) return;
-  currentProjectId = projectId;
+function renderScopeSwitcherBars() {
+  const projects = appState.projects || [];
+  const totalCampaigns = projects.reduce((s, p) => s + (p.adGroups?.length || 0), 0);
+  const totalSpendAll = projects.reduce((s, p) => s + computeProjectTotals(p).spend, 0);
+
+  const pillsHtml =
+    projects.length === 0
+      ? ""
+      : `
+      <span style="font-size: 11.5px; font-weight: 600; color: var(--color-warm-gray); margin-right: 4px;">Chế độ xem:</span>
+      <button type="button" class="scope-pill ${monitorScope === "__ALL__" ? "active" : ""}" onclick="onSelectMonitorScope('__ALL__')">
+        <span>📊 Xem Tổng (Tất cả ${projects.length} dự án)</span>
+        <span class="scope-pill-meta">· ${totalCampaigns} camp · ${fmtVN(totalSpendAll)}đ</span>
+      </button>
+      ${projects
+        .map((p) => {
+          const pt = computeProjectTotals(p);
+          const campCnt = (p.adGroups || []).length;
+          return `
+          <button type="button" class="scope-pill ${monitorScope === p.id ? "active" : ""}" onclick="onSelectMonitorScope('${escapeHtml(p.id)}')">
+            <span>📁 ${escapeHtml(p.name)}</span>
+            <span class="scope-pill-meta">· ${campCnt} camp · ${fmtVN(pt.spend)}đ</span>
+          </button>
+        `;
+        })
+        .join("")}
+    `;
+
+  const topBar = document.getElementById("monitor-scope-bar");
+  if (topBar) topBar.innerHTML = pillsHtml;
+
+  const tableBar = document.getElementById("general-table-scope-bar");
+  if (tableBar) tableBar.innerHTML = pillsHtml;
+}
+
+function onSelectMonitorScope(scopeValue) {
+  if (!scopeValue) return;
+  if (scopeValue === "__ALL__") {
+    monitorScope = "__ALL__";
+    renderAll();
+    showToast(`Đang xem Bảng Tổng hợp Toàn bộ (${(appState.projects || []).length} dự án)`);
+    return;
+  }
+  monitorScope = scopeValue;
+  currentProjectId = scopeValue;
   syncDateControlsFromProject();
   loadProjectIntoEditor();
   renderAll();
   const p = getCurrentProject();
-  if (p) showToast(`Đã chuyển sang dự án ${p.name}`);
+  if (p) showToast(`Đã lọc dữ liệu theo dự án: ${p.name}`);
+}
+
+function onSelectProject(projectId) {
+  onSelectMonitorScope(projectId);
+}
+
+function onSelectReportProject(projectId) {
+  if (!projectId) return;
+  currentProjectId = projectId;
+  if (monitorScope !== "__ALL__") {
+    monitorScope = projectId;
+  }
+  syncDateControlsFromProject();
+  loadProjectIntoEditor();
+  renderAll();
+  const p = getCurrentProject();
+  if (p) showToast(`Đã chọn dự án báo cáo: ${p.name}`);
 }
 
 /* ==========================================================================
-   FACEBOOK ADS STYLE DATE RANGE PICKER & MANUAL SYNC ("CẬP NHẬT")
+   FACEBOOK ADS STYLE DATE & TIME RANGE PICKER & MANUAL SYNC ("CẬP NHẬT")
    ========================================================================== */
 
-const FB_DATE_PRESETS = {
-  today: { start: "2026-11-27", end: "2026-11-27", cmpStart: "2026-11-26", cmpEnd: "2026-11-26", label: "27/11/2026 – 27/11/2026" },
-  yesterday: { start: "2026-11-26", end: "2026-11-26", cmpStart: "2026-11-25", cmpEnd: "2026-11-25", label: "26/11/2026 – 26/11/2026" },
-  last_3d: { start: "2026-11-25", end: "2026-11-27", cmpStart: "2026-11-22", cmpEnd: "2026-11-24", label: "25/11/2026 – 27/11/2026" },
-  last_7d: { start: "2026-11-21", end: "2026-11-27", cmpStart: "2026-11-14", cmpEnd: "2026-11-20", label: "21/11/2026 – 27/11/2026" },
-  last_14d: { start: "2026-11-14", end: "2026-11-27", cmpStart: "2026-10-31", cmpEnd: "2026-11-13", label: "14/11/2026 – 27/11/2026" },
-  last_30d: { start: "2026-10-29", end: "2026-11-27", cmpStart: "2026-09-29", cmpEnd: "2026-10-28", label: "29/10/2026 – 27/11/2026" },
-  this_month: { start: "2026-11-01", end: "2026-11-27", cmpStart: "2026-10-01", cmpEnd: "2026-10-27", label: "01/11/2026 – 27/11/2026" },
-  may_2026: { start: "2026-05-01", end: "2026-05-31", cmpStart: "2026-04-01", cmpEnd: "2026-04-30", label: "01/05/2026 – 31/05/2026" },
-  lifetime: { start: "2023-01-01", end: "2026-11-27", cmpStart: "2022-01-01", cmpEnd: "2022-12-31", label: "01/01/2023 – 27/11/2026" }
-};
+function buildFbDatePresets() {
+  const now = new Date();
+  const shiftIso = (daysDelta) => {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + daysDelta);
+    return getLocalIsoDate(d);
+  };
+  const todayIso = shiftIso(0);
+  const yestIso = shiftIso(-1);
+  const twoDaysAgoIso = shiftIso(-2);
+  const start3d = shiftIso(-2);
+  const start7d = shiftIso(-6);
+  const start14d = shiftIso(-13);
+  const start30d = shiftIso(-29);
+  const monthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
+  const prevMonthStartObj = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  const prevMonthSameDayObj = new Date(now.getFullYear(), now.getMonth() - 1, Math.min(now.getDate(), 28));
+
+  const makeEntry = (start, end, cmpStart, cmpEnd) => ({
+    start,
+    end,
+    startTime: "00:00",
+    endTime: "23:59",
+    cmpStart,
+    cmpEnd,
+    label: formatDateTimeRangeLabel(start, "00:00", end, "23:59")
+  });
+
+  return {
+    today: makeEntry(todayIso, todayIso, yestIso, yestIso),
+    yesterday: makeEntry(yestIso, yestIso, twoDaysAgoIso, twoDaysAgoIso),
+    last_3d: makeEntry(start3d, todayIso, shiftIso(-5), shiftIso(-3)),
+    last_7d: makeEntry(start7d, todayIso, shiftIso(-13), shiftIso(-7)),
+    last_14d: makeEntry(start14d, todayIso, shiftIso(-27), shiftIso(-14)),
+    last_30d: makeEntry(start30d, todayIso, shiftIso(-59), shiftIso(-30)),
+    this_month: makeEntry(monthStart, todayIso, getLocalIsoDate(prevMonthStartObj), getLocalIsoDate(prevMonthSameDayObj)),
+    may_2026: makeEntry("2026-05-01", "2026-05-31", "2026-04-01", "2026-04-30"),
+    lifetime: makeEntry("2023-01-01", todayIso, "2022-01-01", "2022-12-31")
+  };
+}
+
+function refreshDatePresetDropdownLabels() {
+  const presetEl = document.getElementById("fb-date-preset");
+  if (!presetEl) return;
+  const presets = buildFbDatePresets();
+  const labels = {
+    today: `Hôm nay (${formatIsoToVNDate(presets.today.start)})`,
+    yesterday: `Hôm qua (${formatIsoToVNDate(presets.yesterday.start)})`,
+    last_3d: `3 ngày qua (${formatIsoToVNDate(presets.last_3d.start)} – ${formatIsoToVNDate(presets.last_3d.end)})`,
+    last_7d: `7 ngày qua (${formatIsoToVNDate(presets.last_7d.start)} – ${formatIsoToVNDate(presets.last_7d.end)})`,
+    last_14d: `14 ngày qua (${formatIsoToVNDate(presets.last_14d.start)} – ${formatIsoToVNDate(presets.last_14d.end)})`,
+    last_30d: `30 ngày qua (${formatIsoToVNDate(presets.last_30d.start)} – ${formatIsoToVNDate(presets.last_30d.end)})`,
+    this_month: `Tháng này (${formatIsoToVNDate(presets.this_month.start)} – ${formatIsoToVNDate(presets.this_month.end)})`,
+    may_2026: `Tháng 5/2026 (01/05 – 31/05/2026)`,
+    lifetime: `Toàn thời gian (01/01/2023 – ${formatIsoToVNDate(presets.lifetime.end)})`,
+    custom: `Tùy chỉnh ngày & giờ (Từ – Đến)`
+  };
+  for (const opt of presetEl.options) {
+    if (labels[opt.value]) {
+      opt.textContent = labels[opt.value];
+    }
+  }
+}
 
 function computePreviousWindow(startIso, endIso, mode = "prev_period") {
   try {
@@ -567,13 +830,20 @@ function syncDateControlsFromProject() {
   const project = getCurrentProject();
   const presetEl = document.getElementById("fb-date-preset");
   const startEl = document.getElementById("fb-start-date");
+  const startTimeEl = document.getElementById("fb-start-time");
   const endEl = document.getElementById("fb-end-date");
+  const endTimeEl = document.getElementById("fb-end-time");
   const cmpStartEl = document.getElementById("fb-cmp-start-date");
   const cmpEndEl = document.getElementById("fb-cmp-end-date");
   const labelEl = document.getElementById("active-date-range-label");
 
   if (!project) {
-    if (labelEl) labelEl.textContent = "21/11/2026 – 27/11/2026";
+    const presets = buildFbDatePresets();
+    if (startEl) startEl.value = presets.last_7d.start;
+    if (endEl) endEl.value = presets.last_7d.end;
+    if (startTimeEl) startTimeEl.value = "00:00";
+    if (endTimeEl) endTimeEl.value = "23:59";
+    if (labelEl) labelEl.textContent = presets.last_7d.label;
     return;
   }
 
@@ -583,8 +853,14 @@ function syncDateControlsFromProject() {
   if (startEl && project.startDate) {
     startEl.value = project.startDate;
   }
+  if (startTimeEl) {
+    startTimeEl.value = project.startTime || "00:00";
+  }
   if (endEl && project.endDate) {
     endEl.value = project.endDate;
+  }
+  if (endTimeEl) {
+    endTimeEl.value = project.endTime || "23:59";
   }
   if (cmpStartEl && project.compareStartDate) {
     cmpStartEl.value = project.compareStartDate;
@@ -593,44 +869,72 @@ function syncDateControlsFromProject() {
     cmpEndEl.value = project.compareEndDate;
   }
   if (labelEl) {
-    labelEl.textContent = project.dateRange;
+    labelEl.textContent =
+      project.dateRange ||
+      formatDateTimeRangeLabel(
+        project.startDate,
+        project.startTime || "00:00",
+        project.endDate,
+        project.endTime || "23:59"
+      );
   }
 }
 
+function getTargetProjectsForToolbarDate() {
+  if (monitorScope === "__ALL__") {
+    return appState.projects || [];
+  }
+  const p = getCurrentProject();
+  return p ? [p] : [];
+}
+
 function onChangeDatePreset(presetKey) {
-  const cfg = FB_DATE_PRESETS[presetKey];
+  const presets = buildFbDatePresets();
+  const cfg = presets[presetKey];
   const startEl = document.getElementById("fb-start-date");
+  const startTimeEl = document.getElementById("fb-start-time");
   const endEl = document.getElementById("fb-end-date");
+  const endTimeEl = document.getElementById("fb-end-time");
   const cmpStartEl = document.getElementById("fb-cmp-start-date");
   const cmpEndEl = document.getElementById("fb-cmp-end-date");
   const labelEl = document.getElementById("active-date-range-label");
+
+  const sTime = startTimeEl?.value || "00:00";
+  const eTime = endTimeEl?.value || "23:59";
 
   if (cfg) {
     if (startEl) startEl.value = cfg.start;
     if (endEl) endEl.value = cfg.end;
     if (cmpStartEl) cmpStartEl.value = cfg.cmpStart;
     if (cmpEndEl) cmpEndEl.value = cfg.cmpEnd;
-    if (labelEl) labelEl.textContent = cfg.label;
+    const formatted = formatDateTimeRangeLabel(cfg.start, sTime, cfg.end, eTime);
+    if (labelEl) labelEl.textContent = formatted;
   }
 
-  const project = getCurrentProject();
-  if (project) {
-    project.datePreset = presetKey;
-    if (cfg) {
-      project.startDate = cfg.start;
-      project.endDate = cfg.end;
-      project.compareStartDate = cfg.cmpStart;
-      project.compareEndDate = cfg.cmpEnd;
-      project.dateRange = cfg.label;
+  const targets = getTargetProjectsForToolbarDate();
+  if (targets.length > 0) {
+    for (const project of targets) {
+      project.datePreset = presetKey;
+      if (cfg) {
+        project.startDate = cfg.start;
+        project.endDate = cfg.end;
+        project.startTime = sTime;
+        project.endTime = eTime;
+        project.compareStartDate = cfg.cmpStart;
+        project.compareEndDate = cfg.cmpEnd;
+        project.dateRange = formatDateTimeRangeLabel(cfg.start, sTime, cfg.end, eTime);
+      }
     }
-    // Immediately re-scan / re-aggregate when the user picks a new date preset!
     triggerManualDataSync();
   }
 }
 
 function onCustomDateInput() {
-  const startVal = document.getElementById("fb-start-date")?.value || "2026-11-21";
-  const endVal = document.getElementById("fb-end-date")?.value || "2026-11-27";
+  const todayIso = getLocalIsoDate();
+  const startVal = document.getElementById("fb-start-date")?.value || todayIso;
+  const startTimeVal = document.getElementById("fb-start-time")?.value || "00:00";
+  const endVal = document.getElementById("fb-end-date")?.value || todayIso;
+  const endTimeVal = document.getElementById("fb-end-time")?.value || "23:59";
   const presetEl = document.getElementById("fb-date-preset");
   if (presetEl) presetEl.value = "custom";
 
@@ -643,18 +947,22 @@ function onCustomDateInput() {
     if (cmpEndEl) cmpEndEl.value = prevWin.cmpEnd;
   }
 
-  const formattedRange = `${formatIsoToVNDate(startVal)} – ${formatIsoToVNDate(endVal)}`;
+  const formattedRange = formatDateTimeRangeLabel(startVal, startTimeVal, endVal, endTimeVal);
   const labelEl = document.getElementById("active-date-range-label");
   if (labelEl) labelEl.textContent = formattedRange;
 
-  const project = getCurrentProject();
-  if (project) {
-    project.datePreset = "custom";
-    project.startDate = startVal;
-    project.endDate = endVal;
-    project.compareStartDate = cmpStartEl?.value || prevWin.cmpStart;
-    project.compareEndDate = cmpEndEl?.value || prevWin.cmpEnd;
-    project.dateRange = formattedRange;
+  const targets = getTargetProjectsForToolbarDate();
+  if (targets.length > 0) {
+    for (const project of targets) {
+      project.datePreset = "custom";
+      project.startDate = startVal;
+      project.startTime = startTimeVal;
+      project.endDate = endVal;
+      project.endTime = endTimeVal;
+      project.compareStartDate = cmpStartEl?.value || prevWin.cmpStart;
+      project.compareEndDate = cmpEndEl?.value || prevWin.cmpEnd;
+      project.dateRange = formattedRange;
+    }
     loadProjectIntoEditor();
     persistState();
     renderAll();
@@ -662,16 +970,16 @@ function onCustomDateInput() {
 }
 
 function onChangeComparePreset(cmpMode) {
-  const startVal = document.getElementById("fb-start-date")?.value || "2026-11-21";
-  const endVal = document.getElementById("fb-end-date")?.value || "2026-11-27";
+  const todayIso = getLocalIsoDate();
+  const startVal = document.getElementById("fb-start-date")?.value || todayIso;
+  const endVal = document.getElementById("fb-end-date")?.value || todayIso;
   if (cmpMode !== "custom_compare") {
     const prevWin = computePreviousWindow(startVal, endVal, cmpMode);
     const cmpStartEl = document.getElementById("fb-cmp-start-date");
     const cmpEndEl = document.getElementById("fb-cmp-end-date");
     if (cmpStartEl) cmpStartEl.value = prevWin.cmpStart;
     if (cmpEndEl) cmpEndEl.value = prevWin.cmpEnd;
-    const project = getCurrentProject();
-    if (project) {
+    for (const project of getTargetProjectsForToolbarDate()) {
       project.compareStartDate = prevWin.cmpStart;
       project.compareEndDate = prevWin.cmpEnd;
     }
@@ -682,8 +990,7 @@ function onChangeComparePreset(cmpMode) {
 function onCustomCompareInput() {
   const cmpPresetEl = document.getElementById("fb-compare-preset");
   if (cmpPresetEl) cmpPresetEl.value = "custom_compare";
-  const project = getCurrentProject();
-  if (project) {
+  for (const project of getTargetProjectsForToolbarDate()) {
     project.compareStartDate = document.getElementById("fb-cmp-start-date")?.value || "2026-11-14";
     project.compareEndDate = document.getElementById("fb-cmp-end-date")?.value || "2026-11-20";
   }
@@ -769,38 +1076,26 @@ async function fetchMetaGraphDirectlyFromBrowser(actId, token, startVal, endVal,
   return { campaigns: rows, dailyMetrics: [] };
 }
 
-async function triggerManualDataSync() {
-  const project = getCurrentProject();
-  if (!project) {
-    showToast("Chưa có dự án nào! Hãy Thêm tài khoản Ads rồi Tạo dự án trước khi quét.");
-    openAddProjectModal();
-    return;
-  }
-
+async function syncSingleProjectData(project, opts = {}) {
   const linkedAcc = getAccountById(project.accountId);
   if (!linkedAcc) {
-    showToast("Dự án chưa được nối với Tài khoản Ads hợp lệ!");
-    openLinkProjectModal();
-    return;
+    return { ok: false, error: `Dự án "${project.name}" chưa được nối với Tài khoản Ads hợp lệ!` };
   }
 
-  // Always read the exact current date inputs from the UI toolbar before scanning
-  const startVal = document.getElementById("fb-start-date")?.value || project.startDate || "2026-11-21";
-  const endVal = document.getElementById("fb-end-date")?.value || project.endDate || "2026-11-27";
-  const cmpStartVal = document.getElementById("fb-cmp-start-date")?.value || project.compareStartDate || "2026-11-14";
-  const cmpEndVal = document.getElementById("fb-cmp-end-date")?.value || project.compareEndDate || "2026-11-20";
+  const startVal = opts.startDate || document.getElementById("fb-start-date")?.value || project.startDate || getLocalIsoDate();
+  const startTimeVal = opts.startTime || document.getElementById("fb-start-time")?.value || project.startTime || "00:00";
+  const endVal = opts.endDate || document.getElementById("fb-end-date")?.value || project.endDate || getLocalIsoDate();
+  const endTimeVal = opts.endTime || document.getElementById("fb-end-time")?.value || project.endTime || "23:59";
+  const cmpStartVal = opts.compareStartDate || document.getElementById("fb-cmp-start-date")?.value || project.compareStartDate || "2026-11-14";
+  const cmpEndVal = opts.compareEndDate || document.getElementById("fb-cmp-end-date")?.value || project.compareEndDate || "2026-11-20";
 
   project.startDate = startVal;
+  project.startTime = startTimeVal;
   project.endDate = endVal;
+  project.endTime = endTimeVal;
   project.compareStartDate = cmpStartVal;
   project.compareEndDate = cmpEndVal;
-  project.dateRange = `${formatIsoToVNDate(startVal)} – ${formatIsoToVNDate(endVal)}`;
-
-  const labelEl = document.getElementById("active-date-range-label");
-  if (labelEl) labelEl.textContent = project.dateRange;
-
-  const btn = document.getElementById("btn-manual-sync");
-  if (btn) btn.classList.add("spinning");
+  project.dateRange = formatDateTimeRangeLabel(startVal, startTimeVal, endVal, endTimeVal);
 
   let syncedCampaigns = null;
   let syncedDaily = null;
@@ -835,7 +1130,6 @@ async function triggerManualDataSync() {
   }
 
   if (syncErrorMsg && (linkedAcc.accessToken || (linkedAcc.rawCredential || "").includes("EAA"))) {
-    // If Python server had a DNS/network error, try calling Meta Graph API directly from the user's browser!
     const tok = linkedAcc.accessToken || linkedAcc.rawCredential;
     try {
       const browserRes = await fetchMetaGraphDirectlyFromBrowser(
@@ -856,12 +1150,11 @@ async function triggerManualDataSync() {
     }
   }
 
-  if (btn) btn.classList.remove("spinning");
+  const now = new Date();
+  const timeStr = now.toTimeString().slice(0, 5);
+  const fullTimeStr = `${now.toISOString().slice(0, 10)} ${now.toTimeString().slice(0, 8)}`;
 
   if (syncErrorMsg) {
-    const now = new Date();
-    const fullTimeStr = `${now.toISOString().slice(0, 10)} ${now.toTimeString().slice(0, 8)}`;
-    // Only mark account expired if Facebook explicitly redirected to login/checkpoint or returned OAuth 190/401
     const isAuthExpired =
       syncErrorMsg.toLowerCase().includes("chuyển hướng tới trang đăng nhập") ||
       syncErrorMsg.toLowerCase().includes("checkpoint") ||
@@ -874,12 +1167,9 @@ async function triggerManualDataSync() {
     appState.syncLogs.unshift({
       time: fullTimeStr,
       type: "error",
-      message: `TK [${linkedAcc.id}]: ${syncErrorMsg}`
+      message: `TK [${linkedAcc.id}] · Dự án [${project.name}]: ${syncErrorMsg}`
     });
-    persistState();
-    renderAll();
-    showToast(syncErrorMsg);
-    return;
+    return { ok: false, error: syncErrorMsg };
   }
 
   if (syncedCampaigns) {
@@ -889,7 +1179,6 @@ async function triggerManualDataSync() {
     project.dailyMetrics = syncedDaily;
   }
 
-  // Compute comparison period totals from per-campaign prev fields
   const prevSpendSum = (project.adGroups || []).reduce((s, g) => s + (Number(g.prevSpend) || 0), 0);
   const prevMsgSum = (project.adGroups || []).reduce((s, g) => s + (Number(g.prevMessages) || 0), 0);
   const prevGmvSum = (project.adGroups || []).reduce((s, g) => s + (Number(g.prevGmv) || 0), 0);
@@ -907,32 +1196,16 @@ async function triggerManualDataSync() {
     cpr: prevMsgSum > 0 ? Math.round(prevSpendSum / prevMsgSum) : 0
   };
 
-  // Reset filter to "all" if current filter hides synced rows
-  const statusFilterEl = document.getElementById("table-status-filter");
-  if (statusFilterEl && statusFilterEl.value === "active") {
-    const hasActive = (project.adGroups || []).some((g) => g.status === "active");
-    if (!hasActive && (project.adGroups || []).length > 0) {
-      statusFilterEl.value = "all";
-    }
-  }
-
-  const now = new Date();
-  const timeStr = now.toTimeString().slice(0, 5);
-  const fullTimeStr = `${now.toISOString().slice(0, 10)} ${now.toTimeString().slice(0, 8)}`;
-
   const totals = computeProjectTotals(project);
   project.lastUpdated = fullTimeStr;
-
   linkedAcc.lastChecked = fullTimeStr;
   linkedAcc.currentSpend24h = totals.spend;
 
-  // Automatically save an immutable Scan Snapshot into appState.scanSnapshots
   if (!Array.isArray(appState.scanSnapshots)) {
     appState.scanSnapshots = [];
   }
-  const snapId = "snap_" + Date.now();
   appState.scanSnapshots.unshift({
-    id: snapId,
+    id: "snap_" + Date.now() + "_" + Math.floor(Math.random() * 1000),
     scannedAt: fullTimeStr,
     projectId: project.id,
     projectName: project.name,
@@ -962,13 +1235,73 @@ async function triggerManualDataSync() {
     message: `[Bản quét #${appState.scanSnapshots.length}] TK [${linkedAcc.id}] · Dự án [${project.name}] kỳ (${project.dateRange}): Chi phí ${fmtVN(totals.spend)}đ · GMV ${fmtVN(totals.gmv)}đ · ${fmtVN(totals.messages)} tin nhắn.`
   });
 
+  return { ok: true, totals, timeStr };
+}
+
+async function triggerManualDataSync() {
+  const targets = getTargetProjectsForToolbarDate();
+  if (targets.length === 0) {
+    showToast("Chưa có dự án nào! Hãy Thêm tài khoản Ads rồi Tạo dự án trước khi quét.");
+    openAddProjectModal();
+    return;
+  }
+
+  const startVal = document.getElementById("fb-start-date")?.value || getLocalIsoDate();
+  const startTimeVal = document.getElementById("fb-start-time")?.value || "00:00";
+  const endVal = document.getElementById("fb-end-date")?.value || getLocalIsoDate();
+  const endTimeVal = document.getElementById("fb-end-time")?.value || "23:59";
+  const labelEl = document.getElementById("active-date-range-label");
+  if (labelEl) labelEl.textContent = formatDateTimeRangeLabel(startVal, startTimeVal, endVal, endTimeVal);
+
+  const btn = document.getElementById("btn-manual-sync");
+  if (btn) btn.classList.add("spinning");
+
+  let okCount = 0;
+  let lastError = "";
+  let totalSpendSynced = 0;
+  let totalMsgSynced = 0;
+  let lastTimeStr = "";
+
+  for (const proj of targets) {
+    const res = await syncSingleProjectData(proj);
+    if (res.ok) {
+      okCount += 1;
+      totalSpendSynced += res.totals.spend;
+      totalMsgSynced += res.totals.messages;
+      lastTimeStr = res.timeStr;
+    } else {
+      lastError = res.error;
+    }
+  }
+
+  if (btn) btn.classList.remove("spinning");
+
+  // Reset status filter if it hides synced rows
+  const statusFilterEl = document.getElementById("table-status-filter");
+  if (statusFilterEl && statusFilterEl.value === "active") {
+    const anyActive = targets.some((p) => (p.adGroups || []).some((g) => g.status === "active"));
+    const anyRows = targets.some((p) => (p.adGroups || []).length > 0);
+    if (!anyActive && anyRows) {
+      statusFilterEl.value = "all";
+    }
+  }
+
   const lastSyncLabel = document.getElementById("last-sync-label");
-  if (lastSyncLabel) lastSyncLabel.textContent = timeStr;
+  if (lastSyncLabel && lastTimeStr) lastSyncLabel.textContent = lastTimeStr;
 
   loadProjectIntoEditor();
   persistState();
   renderAll();
-  showToast(`Đã quét kỳ ${project.dateRange}: Chi phí ${fmtVN(totals.spend)}đ · GMV ${fmtVN(totals.gmv)}đ · ${fmtVN(totals.messages)} tin nhắn`);
+
+  if (okCount === 0 && lastError) {
+    showToast(lastError);
+  } else if (targets.length > 1) {
+    showToast(`Đã quét ${okCount}/${targets.length} dự án: Tổng chi phí ${fmtVN(totalSpendSynced)}đ · ${fmtVN(totalMsgSynced)} tin nhắn`);
+  } else {
+    const p = targets[0];
+    const t = computeProjectTotals(p);
+    showToast(`Đã quét dự án ${p.name} (${p.dateRange}): Chi phí ${fmtVN(t.spend)}đ · GMV ${fmtVN(t.gmv)}đ · ${fmtVN(t.messages)} tin nhắn`);
+  }
 }
 
 function toggleTableCol(colKey, isChecked) {
@@ -981,6 +1314,7 @@ function renderAll() {
   renderMonitorDashboard();
   renderAccountsAndProjectsView();
   renderReportPreview();
+  renderBatchReportsView();
   renderArchivesView();
 }
 
@@ -989,11 +1323,11 @@ function renderAll() {
    ========================================================================== */
 
 function renderMonitorDashboard() {
-  const project = getCurrentProject();
+  const ctx = getMonitorViewContext();
   const emptyStateEl = document.getElementById("monitor-empty-state");
   const activeContentEl = document.getElementById("monitor-active-content");
 
-  if (!project) {
+  if (!ctx) {
     if (emptyStateEl) emptyStateEl.style.display = "block";
     if (activeContentEl) activeContentEl.style.display = "none";
     return;
@@ -1002,9 +1336,8 @@ function renderMonitorDashboard() {
   if (emptyStateEl) emptyStateEl.style.display = "none";
   if (activeContentEl) activeContentEl.style.display = "block";
 
-  const linkedAcc = getAccountById(project.accountId);
-  const totals = computeProjectTotals(project);
-  const prev = project.prevMetrics || {
+  const { isAll, project, projects, adGroups, totals } = ctx;
+  const prev = ctx.prevMetrics || {
     spend: totals.spend,
     messages: totals.messages,
     engagement: totals.engagement,
@@ -1016,22 +1349,93 @@ function renderMonitorDashboard() {
 
   const titleEl = document.getElementById("monitor-project-title");
   if (titleEl) {
-    titleEl.textContent = `Dự án: ${project.name} (${project.dateRange})`;
+    titleEl.textContent = isAll
+      ? `Tổng hợp Toàn bộ Hệ thống (${projects.length} dự án · ${(appState.accounts || []).length} tài khoản Ads)`
+      : `Dự án: ${project.name} (${project.dateRange})`;
   }
 
   const badgeEl = document.getElementById("monitor-linked-account-badge");
   if (badgeEl) {
-    if (linkedAcc) {
-      const authLabel = linkedAcc.authMethod === "cookie" ? "Cookie Session" : "OAuth Token";
-      badgeEl.innerHTML = `<span class="pulse-dot"></span><span>Nối TK: <strong>${escapeHtml(linkedAcc.name)}</strong> (${escapeHtml(linkedAcc.id)} · ${authLabel})</span>`;
+    if (isAll) {
+      badgeEl.innerHTML = `<span class="pulse-dot"></span><span>Chế độ: <strong>Xem Tổng tất cả ${projects.length} dự án</strong></span>`;
     } else {
-      badgeEl.innerHTML = `<span>⚠️ Chưa nối tài khoản Ads</span>`;
+      const linkedAcc = getAccountById(project.accountId);
+      if (linkedAcc) {
+        const authLabel = linkedAcc.authMethod === "cookie" ? "Cookie Session" : "OAuth Token";
+        badgeEl.innerHTML = `<span class="pulse-dot"></span><span>Nối TK: <strong>${escapeHtml(linkedAcc.name)}</strong> (${escapeHtml(linkedAcc.id)} · ${authLabel})</span>`;
+      } else {
+        badgeEl.innerHTML = `<span>⚠️ Chưa nối tài khoản Ads</span>`;
+      }
     }
   }
 
   const draftBadge = document.getElementById("monitor-draft-badge");
   if (draftBadge) {
-    draftBadge.textContent = `Bản nháp: ${project.DraftStatus || "Mới"}`;
+    draftBadge.textContent = isAll
+      ? `Tổng cộng: ${adGroups.length} chiến dịch`
+      : `Bản nháp: ${project.DraftStatus || "Mới"}`;
+  }
+
+  const kpiSecLabel = document.getElementById("monitor-kpi-section-label");
+  if (kpiSecLabel) {
+    kpiSecLabel.textContent = isAll
+      ? `CHỈ SỐ TỔNG HỢP TOÀN BỘ (${projects.length} DỰ ÁN) & BÁO CÁO BIỂU ĐỒ TRỰC QUAN`
+      : `CHỈ SỐ TỔNG HỢP CỦA DỰ ÁN [${project.name}] & BÁO CÁO BIỂU ĐỒ TRỰC QUAN`;
+  }
+
+  const tableHeading = document.getElementById("general-table-heading");
+  if (tableHeading) {
+    tableHeading.textContent = isAll
+      ? `Bảng dữ liệu chung — Xem Tổng tất cả ${projects.length} Dự án (${adGroups.length} chiến dịch · Chỉ đọc)`
+      : `Bảng dữ liệu chung — Dự án: ${project.name} (${adGroups.length} chiến dịch · Chỉ đọc)`;
+  }
+
+  // Render All-Projects Summary Breakdown Card when in Xem Tổng mode
+  const allSummaryCard = document.getElementById("all-projects-summary-card");
+  const allSummaryTbody = document.getElementById("all-projects-summary-tbody");
+  const allSummaryBadge = document.getElementById("all-projects-summary-badge");
+  if (allSummaryCard) {
+    allSummaryCard.style.display = isAll ? "block" : "none";
+  }
+  if (isAll && allSummaryTbody) {
+    if (allSummaryBadge) {
+      allSummaryBadge.textContent = `${projects.length} dự án · Tổng chi: ${fmtVN(totals.spend)}đ`;
+    }
+    allSummaryTbody.innerHTML = projects
+      .map((p) => {
+        const pt = computeProjectTotals(p);
+        const acc = getAccountById(p.accountId);
+        return `
+        <tr>
+          <td style="font-weight: 600; color: var(--color-ink-black);">
+            <button type="button" class="project-chip-btn" onclick="onSelectMonitorScope('${escapeHtml(p.id)}')" title="Nhấn để lọc xem riêng dự án ${escapeHtml(p.name)}">
+              📁 ${escapeHtml(p.name)}
+            </button>
+          </td>
+          <td style="font-size: 12px; color: var(--color-warm-gray);">
+            ${escapeHtml(acc ? `${acc.name} (${acc.id})` : p.accountId)}
+          </td>
+          <td class="text-right">${(p.adGroups || []).length}</td>
+          <td class="text-right" style="font-weight: 500;">${fmtVN(pt.messages)}</td>
+          <td class="text-right" style="font-weight: 500;">${fmtVN(pt.gmv)}đ <span style="font-size:11px; color:var(--color-warm-gray);">(${pt.roas}x)</span></td>
+          <td class="text-right">${fmtVN(pt.engagement)}</td>
+          <td class="text-right">${fmtVN(pt.reach)}</td>
+          <td class="text-right">${pt.avgCpc > 0 ? `${fmtVN(pt.avgCpc)}đ` : "—"}</td>
+          <td class="text-right" style="font-weight: 600;">${fmtVN(pt.spend)}đ</td>
+          <td class="text-right">
+            <div style="display: inline-flex; gap: 6px;">
+              <button type="button" class="btn-ghost btn-sm" onclick="onSelectMonitorScope('${escapeHtml(p.id)}')">
+                Xem riêng
+              </button>
+              <button type="button" class="btn-outline-cyan btn-sm" onclick="openReportPickerModal('${escapeHtml(p.id)}')">
+                📄 Báo cáo
+              </button>
+            </div>
+          </td>
+        </tr>
+      `;
+      })
+      .join("");
   }
 
   // 6 KPI Cards including GMV (ROAS) and CPC
@@ -1039,42 +1443,42 @@ function renderMonitorDashboard() {
   if (kpiGrid) {
     const cards = [
       {
-        label: "CHI PHÍ ĐÃ CHẠY",
+        label: isAll ? "TỔNG CHI PHÍ TOÀN HỆ THỐNG" : "CHI PHÍ ĐÃ CHẠY",
         value: `${fmtVN(totals.spend)}đ`,
         subLeft: `Kỳ trước: ${fmtVN(prev.spend)}đ`,
         subRight: `CPM: ${fmtVN(totals.avgCpm)}đ`,
         badge: buildDeltaBadge(totals.spend, prev.spend)
       },
       {
-        label: "DOANH THU (GMV)",
+        label: isAll ? "TỔNG DOANH THU (GMV)" : "DOANH THU (GMV)",
         value: `${fmtVN(totals.gmv)}đ`,
         subLeft: `ROAS: ${totals.roas}x`,
         subRight: `Đơn: ${fmtVN(totals.orders)}`,
         badge: buildDeltaBadge(totals.gmv, prev.gmv || totals.gmv)
       },
       {
-        label: "TIN NHẮN (KẾT QUẢ)",
+        label: isAll ? "TỔNG TIN NHẮN (KẾT QUẢ)" : "TIN NHẮN (KẾT QUẢ)",
         value: fmtVN(totals.messages),
         subLeft: `CP/KQ: ${fmtVN(totals.cpr)}đ`,
         subRight: `Kỳ trước: ${fmtVN(prev.messages)}`,
         badge: buildDeltaBadge(totals.messages, prev.messages)
       },
       {
-        label: "TƯƠNG TÁC BÀI VIẾT",
+        label: isAll ? "TỔNG TƯƠNG TÁC BÀI VIẾT" : "TƯƠNG TÁC BÀI VIẾT",
         value: fmtVN(totals.engagement),
         subLeft: `CTR: ${totals.avgCtr}%`,
         subRight: `Kỳ trước: ${fmtVN(prev.engagement)}`,
         badge: buildDeltaBadge(totals.engagement, prev.engagement)
       },
       {
-        label: "TIẾP CẬN (REACH)",
+        label: isAll ? "TỔNG TIẾP CẬN (REACH)" : "TIẾP CẬN (REACH)",
         value: fmtVN(totals.reach),
         subLeft: `Tần suất: ${totals.reach > 0 ? (totals.impressions / totals.reach).toFixed(2) : "1.00"}`,
         subRight: `Kỳ trước: ${fmtVN(prev.reach)}`,
         badge: buildDeltaBadge(totals.reach, prev.reach)
       },
       {
-        label: "HIỂN THỊ & CPC TB",
+        label: isAll ? "TỔNG HIỂN THỊ & CPC TB" : "HIỂN THỊ & CPC TB",
         value: fmtVN(totals.impressions),
         subLeft: `CPC TB: ${fmtVN(totals.avgCpc)}đ`,
         subRight: `CPM: ${fmtVN(totals.avgCpm)}đ`,
@@ -1107,6 +1511,7 @@ function renderMonitorDashboard() {
     thead.innerHTML = `
       <tr>
         <th>Trạng thái</th>
+        ${isAll ? `<th>Dự án / TK Ads</th>` : ""}
         ${visibleCols.campaign ? `<th>Tên chiến dịch</th>` : ""}
         <th>Nhóm quảng cáo / Bài viết</th>
         ${visibleCols.attribution ? `<th>Cài đặt ghi nhận / Loại KQ</th>` : ""}
@@ -1136,10 +1541,10 @@ function renderMonitorDashboard() {
   const searchQuery = (document.getElementById("table-search-input")?.value || "").trim().toLowerCase();
   const statusFilter = document.getElementById("table-status-filter")?.value || "all";
 
-  const filteredGroups = (project.adGroups || []).filter((ag) => {
+  const filteredGroups = adGroups.filter((ag) => {
     if (statusFilter !== "all" && ag.status !== statusFilter) return false;
     if (searchQuery) {
-      const hay = `${ag.campaignName || ""} ${ag.name || ""}`.toLowerCase();
+      const hay = `${ag._projectName || ""} ${ag._accountName || ""} ${ag.campaignName || ""} ${ag.name || ""}`.toLowerCase();
       if (!hay.includes(searchQuery)) return false;
     }
     return true;
@@ -1150,7 +1555,7 @@ function renderMonitorDashboard() {
     if (filteredGroups.length === 0) {
       tbody.innerHTML = `
         <tr>
-          <td colspan="17" class="text-center" style="padding: 28px; color: var(--color-warm-gray);">
+          <td colspan="${isAll ? 18 : 17}" class="text-center" style="padding: 28px; color: var(--color-warm-gray);">
             Chưa có dữ liệu chiến dịch cho bộ lọc hiện tại. Nhấn nút <strong>Cập nhật (Quét dữ liệu mới)</strong> ở thanh công cụ phía trên để quét dữ liệu từ Tài khoản Ads.
           </td>
         </tr>
@@ -1169,7 +1574,6 @@ function renderMonitorDashboard() {
               ? `<div><strong>${fmtVN(ag.budget)}đ</strong></div><div style="font-size:10.5px; color:var(--color-warm-gray);">${escapeHtml(ag.budgetType || "Trọn đời")}</div>`
               : `<div style="font-size:11px; color:var(--color-warm-gray);">${escapeHtml(ag.budgetType || "Ngân sách nhóm QC")}</div>`;
 
-          // Multi-objective evaluation for row badge (Conversions, Engagement, Awareness)
           const spendNum = Number(ag.spend) || 0;
           const msgNum = Number(ag.messages) || 0;
           const gmvNum = Number(ag.gmv) || 0;
@@ -1204,6 +1608,16 @@ function renderMonitorDashboard() {
               </span>
               ${perfPill}
             </td>
+            ${
+              isAll
+                ? `<td style="min-width: 145px;">
+                    <button type="button" class="project-chip-btn" onclick="onSelectMonitorScope('${escapeHtml(ag._projectId)}')" title="Nhấn để xem riêng dự án ${escapeHtml(ag._projectName)}">
+                      📁 ${escapeHtml(ag._projectName)}
+                    </button>
+                    <div style="font-size: 10.5px; color: var(--color-warm-gray); margin-top: 3px;">${escapeHtml(ag._accountName || ag._accountId)}</div>
+                   </td>`
+                : ""
+            }
             ${
               visibleCols.campaign
                 ? `<td style="min-width: 185px; font-weight: 500; color: var(--color-ink-black);">
@@ -1290,7 +1704,7 @@ function renderMonitorDashboard() {
                 : ""
             }
             <td class="text-center">
-              <input type="checkbox" ${isIncluded ? "checked" : ""} onchange="toggleAdGroupInclude('${escapeHtml(ag.id)}', this.checked)" title="Tích chọn để đưa chiến dịch này vào bảng Trang 1 PDF" />
+              <input type="checkbox" ${isIncluded ? "checked" : ""} onchange="toggleAdGroupInclude('${escapeHtml(ag.id)}', this.checked, '${escapeHtml(ag._projectId)}')" title="Tích chọn để đưa chiến dịch này vào bảng Trang 1 PDF" />
             </td>
           </tr>
         `;
@@ -1300,14 +1714,15 @@ function renderMonitorDashboard() {
   }
 
   // Render Table Footer Summary Row
-  const totalBudget = (project.adGroups || []).reduce((sum, g) => sum + (Number(g.budget) || 0), 0);
+  const totalBudget = adGroups.reduce((sum, g) => sum + (Number(g.budget) || 0), 0);
   const tfoot = document.getElementById("monitor-adgroups-tfoot");
   if (tfoot) {
     tfoot.innerHTML = `
       <tr>
-        <td>Kết quả từ ${(project.adGroups || []).length} chiến dịch (${totals.groups.length} nhóm in PDF)</td>
+        <td>${isAll ? `Tổng ${projects.length} dự án · ${adGroups.length} chiến dịch` : `Kết quả từ ${adGroups.length} chiến dịch (${totals.groups.length} nhóm in PDF)`}</td>
+        ${isAll ? `<td>${projects.length} dự án</td>` : ""}
         ${visibleCols.campaign ? `<td>—</td>` : ""}
-        <td>Kỳ: ${escapeHtml(project.dateRange)}</td>
+        <td>Kỳ: ${escapeHtml(ctx.dateRange)}</td>
         ${visibleCols.attribution ? `<td>—</td>` : ""}
         ${visibleCols.budget ? `<td class="text-right">${fmtVN(totalBudget)}đ</td>` : ""}
         ${visibleCols.messages ? `<td class="text-right">${fmtVN(totals.messages)}</td>` : ""}
@@ -1330,8 +1745,9 @@ function renderMonitorDashboard() {
   const rollupTbody = document.getElementById("campaign-rollup-tbody");
   if (rollupTbody) {
     const campaignMap = new Map();
-    for (const ag of project.adGroups || []) {
-      const cName = ag.campaignName || "Chưa phân loại chiến dịch";
+    for (const ag of adGroups) {
+      const baseName = ag.campaignName || "Chưa phân loại chiến dịch";
+      const cName = isAll ? `[${ag._projectName}] ${baseName}` : baseName;
       if (!campaignMap.has(cName)) {
         campaignMap.set(cName, {
           name: cName,
@@ -1393,9 +1809,9 @@ function renderMonitorDashboard() {
     }
   }
 
-  // Render Multi-Project Positive / Negative Campaign Radar & Visual SVG Charts
-  renderMultiProjectRadar();
-  renderVisualCharts(project, totals);
+  // Render Positive / Negative Campaign Radar (respects active monitorScope: All Projects or Specific Project) & Visual SVG Charts
+  renderMultiProjectRadar(ctx);
+  renderVisualCharts(ctx);
 }
 
 /* ==========================================================================
@@ -1410,19 +1826,39 @@ function scrollToChartsSection() {
   }
 }
 
-function renderMultiProjectRadar() {
+function renderMultiProjectRadar(ctx = null) {
   const posContainer = document.getElementById("positive-campaigns-list");
   const negContainer = document.getElementById("negative-campaigns-list");
   const tickerStrip = document.getElementById("global-stock-ticker-strip");
   const posCountEl = document.getElementById("positive-camps-count");
   const negCountEl = document.getElementById("negative-camps-count");
+  const posCaptionEl = document.getElementById("radar-positive-caption");
+  const negCaptionEl = document.getElementById("radar-negative-caption");
   if (!posContainer || !negContainer) return;
+
+  const activeCtx = ctx || getMonitorViewContext();
+  const isAll = !activeCtx || activeCtx.isAll;
+  const scopedProjects = activeCtx ? activeCtx.projects : (appState.projects || []);
+  const scopeLabel = isAll
+    ? `TOÀN HỆ THỐNG (${scopedProjects.length} DỰ ÁN)`
+    : `DỰ ÁN: ${activeCtx.project?.name || ""}`;
+
+  if (posCaptionEl) {
+    posCaptionEl.textContent = isAll
+      ? `BẢNG ĐIỆN TỬ TOÀN HỆ THỐNG (GOM TẤT CẢ ${scopedProjects.length} DỰ ÁN) · MÃ TĂNG TRƯỞNG XANH`
+      : `TÌNH HÌNH CHIẾN DỊCH DỰ ÁN [${activeCtx.project?.name || ""}] · MÃ TĂNG TRƯỞNG XANH`;
+  }
+  if (negCaptionEl) {
+    negCaptionEl.textContent = isAll
+      ? `BẢNG ĐIỆN TỬ TOÀN HỆ THỐNG (GOM TẤT CẢ ${scopedProjects.length} DỰ ÁN) · MÃ CẢNH BÁO ĐỎ`
+      : `TÌNH HÌNH CHIẾN DỊCH DỰ ÁN [${activeCtx.project?.name || ""}] · MÃ CẢNH BÁO ĐỎ`;
+  }
 
   const positiveItems = [];
   const negativeItems = [];
   const allTickerItems = [];
 
-  for (const proj of appState.projects || []) {
+  for (const proj of scopedProjects) {
     const acc = getAccountById(proj.accountId);
     const accLabel = acc ? `${acc.name} (${acc.id})` : proj.accountId;
     const projTotals = computeProjectTotals(proj);
@@ -1530,6 +1966,11 @@ function renderMultiProjectRadar() {
 
   positiveItems.sort((a, b) => b.score - a.score);
   negativeItems.sort((a, b) => b.spend - a.spend);
+  // Sort ticker strip so active/positive and highest-spend items show first (instead of 0đ paused camps)
+  allTickerItems.sort((a, b) => {
+    if (a.isUp !== b.isUp) return a.isUp ? -1 : 1;
+    return (b.spend || 0) - (a.spend || 0);
+  });
 
   if (posCountEl) posCountEl.textContent = `▲ ${positiveItems.length} mã xanh (Tốt)`;
   if (negCountEl) negCountEl.textContent = `▼ ${negativeItems.length} mã đỏ (Cảnh báo)`;
@@ -1539,13 +1980,13 @@ function renderMultiProjectRadar() {
     if (allTickerItems.length === 0) {
       tickerStrip.innerHTML = `
         <span style="font-size: 12px; color: #a8a29e;">
-          📈 SÀN CHỨNG KHOÁN ADS TOÀN HỆ THỐNG: Chưa có dữ liệu chiến dịch. Nhấn <strong>Cập nhật (Quét dữ liệu mới)</strong> để quét toàn bộ tài khoản &amp; dự án.
+          📈 SÀN CHỨNG KHOÁN ADS (${escapeHtml(scopeLabel)}): Chưa có dữ liệu chiến dịch. Nhấn <strong>Cập nhật (Quét dữ liệu mới)</strong> để quét dữ liệu.
         </span>
       `;
     } else {
       const summaryHeader = `
         <div style="display: inline-flex; align-items: center; gap: 8px; padding-right: 12px; border-right: 1px solid rgba(255,255,255,0.2);">
-          <span style="font-size: 11px; font-weight: 700; color: #3ba6f1;">LIVE ADS MARKET</span>
+          <span style="font-size: 11px; font-weight: 700; color: #3ba6f1;">LIVE ADS · ${escapeHtml(isAll ? "TẤT CẢ DỰ ÁN" : (activeCtx.project?.name || ""))}</span>
           <span class="stock-up">▲ ${positiveItems.length} Xanh</span>
           <span class="stock-down">▼ ${negativeItems.length} Đỏ</span>
         </div>
@@ -1572,7 +2013,7 @@ function renderMultiProjectRadar() {
     posContainer.innerHTML = `
       <tr>
         <td colspan="5" class="text-center" style="padding: 18px; color: var(--color-warm-gray);">
-          Chưa có chiến dịch nào đạt chỉ số tích cực trên toàn hệ thống.
+          Chưa có chiến dịch nào đạt chỉ số tích cực ${isAll ? "trên toàn hệ thống" : `trong dự án ${escapeHtml(activeCtx.project?.name || "")}`}.
         </td>
       </tr>
     `;
@@ -1610,7 +2051,7 @@ function renderMultiProjectRadar() {
     negContainer.innerHTML = `
       <tr>
         <td colspan="5" class="text-center" style="padding: 18px; color: var(--color-warm-gray);">
-          Không có chiến dịch tiêu cực nào trên toàn hệ thống.
+          Không có chiến dịch tiêu cực nào ${isAll ? "trên toàn hệ thống" : `trong dự án ${escapeHtml(activeCtx.project?.name || "")}`}.
         </td>
       </tr>
     `;
@@ -1654,25 +2095,25 @@ function setChartMode(mode) {
     const btn = document.getElementById(`chart-mode-btn-${m}`);
     if (btn) btn.classList.toggle("active", m === mode);
   });
-  const project = getCurrentProject();
-  if (project) {
-    renderVisualCharts(project, computeProjectTotals(project));
+  const ctx = getMonitorViewContext();
+  if (ctx) {
+    renderVisualCharts(ctx);
   }
 }
 
-function renderVisualCharts(project, totals) {
+function renderVisualCharts(ctx) {
   const container = document.getElementById("visual-charts-container");
-  if (!container || !project) return;
+  if (!container || !ctx) return;
 
-  const activeCamps = (project.adGroups || []).filter(
+  const { isAll, adGroups, dailyMetrics, totals, dateRange, compareStartDate, compareEndDate } = ctx;
+  const activeCamps = (adGroups || []).filter(
     (g) => Number(g.spend) > 0 || Number(g.reach) > 0 || Number(g.budget) > 0
   );
 
   if (currentChartMode === "campaign") {
-    // Chart 1: Horizontal Bar Chart of Spend & Reach / GMV per Campaign (colored Green for good, Red for expensive)
     const maxSpend = Math.max(...activeCamps.map((g) => Number(g.spend) || 1), 1);
     const barsHtml = activeCamps
-      .slice(0, 8)
+      .slice(0, 10)
       .map((g) => {
         const spendVal = Number(g.spend) || 0;
         const reachVal = Number(g.reach) || 0;
@@ -1691,7 +2132,8 @@ function renderVisualCharts(project, totals) {
             : isGood
             ? "var(--color-positive-green)"
             : "var(--color-negative-red)";
-        const shortName = (g.campaignName || g.name || "").slice(0, 38);
+        const rawLabel = isAll ? `[${g._projectName}] ${g.campaignName || g.name || ""}` : (g.campaignName || g.name || "");
+        const shortName = rawLabel.slice(0, 42);
 
         return `
         <div style="margin-bottom: 10px;">
@@ -1711,7 +2153,6 @@ function renderVisualCharts(project, totals) {
       })
       .join("");
 
-    // Chart 2: Vertical Column Chart of Engagement & CTR across Campaigns
     const maxEng = Math.max(...activeCamps.map((g) => Number(g.engagement) || 1), 10);
     const colsHtml = activeCamps
       .slice(0, 8)
@@ -1740,13 +2181,13 @@ function renderVisualCharts(project, totals) {
     container.innerHTML = `
       <div style="padding: 14px; border: 1px solid var(--color-stone-border); border-radius: 10px;">
         <div style="font-size: 12.5px; font-weight: 600; color: var(--color-ink-black); margin-bottom: 12px;">
-          1A. Biểu đồ Chi phí &amp; Hiệu quả CPC theo từng Chiến dịch (Xanh = Tối ưu · Đỏ = CPC đắt)
+          1A. Biểu đồ Chi phí &amp; Hiệu quả CPC ${isAll ? "(Tổng toàn bộ Dự án)" : "theo từng Chiến dịch"} (Xanh = Tối ưu · Đỏ = CPC đắt)
         </div>
         ${barsHtml || `<div style="color:var(--color-warm-gray); font-size:12.5px;">Chưa có dữ liệu chiến dịch.</div>`}
       </div>
       <div style="padding: 14px; border: 1px solid var(--color-stone-border); border-radius: 10px; display: flex; flex-direction: column; justify-content: space-between;">
         <div style="font-size: 12.5px; font-weight: 600; color: var(--color-ink-black); margin-bottom: 12px;">
-          1B. Biểu đồ Lượt Tương tác &amp; Tỷ lệ CTR (%) giữa các Chiến dịch
+          1B. Biểu đồ Lượt Tương tác &amp; Tỷ lệ CTR (%) ${isAll ? "(Tổng toàn bộ Dự án)" : "giữa các Chiến dịch"}
         </div>
         <div style="display: flex; align-items: flex-end; justify-content: space-around; gap: 8px; padding-top: 10px;">
           ${colsHtml || `<div style="color:var(--color-warm-gray); font-size:12.5px;">Chưa có dữ liệu.</div>`}
@@ -1758,7 +2199,7 @@ function renderVisualCharts(project, totals) {
 
   if (currentChartMode === "daily") {
     const dayMap = new Map();
-    for (const d of project.dailyMetrics || []) {
+    for (const d of dailyMetrics || []) {
       const k = d.date;
       if (!dayMap.has(k)) {
         dayMap.set(k, { date: k, spend: 0, gmv: 0, messages: 0, engagement: 0, reach: 0 });
@@ -1775,7 +2216,7 @@ function renderVisualCharts(project, totals) {
     if (days.length === 0) {
       container.innerHTML = `
         <div style="grid-column: 1 / -1; padding: 24px; text-align: center; background: var(--color-stone-canvas); border-radius: 10px; color: var(--color-warm-gray); font-size: 13px;">
-          Trong kỳ <strong>${escapeHtml(project.dateRange)}</strong> không có ngày nào phát sinh chi tiêu. Hãy chọn mốc <strong>Toàn thời gian</strong> và nhấn <strong>Cập nhật</strong> để xem biểu đồ diễn biến theo từng ngày.
+          Trong kỳ <strong>${escapeHtml(dateRange)}</strong> không có ngày nào phát sinh chi tiêu. Hãy chọn mốc <strong>Toàn thời gian</strong> và nhấn <strong>Cập nhật</strong> để xem biểu đồ diễn biến theo từng ngày.
         </div>
       `;
       return;
@@ -1820,13 +2261,13 @@ function renderVisualCharts(project, totals) {
     container.innerHTML = `
       <div style="padding: 14px; border: 1px solid var(--color-stone-border); border-radius: 10px;">
         <div style="font-size: 12.5px; font-weight: 600; color: var(--color-ink-black); margin-bottom: 12px;">
-          2A. Biểu đồ Chi phí Quảng cáo theo từng Ngày (${escapeHtml(project.dateRange)})
+          2A. Biểu đồ Chi phí Quảng cáo theo từng Ngày (${escapeHtml(dateRange)})
         </div>
         <div style="display: flex; align-items: flex-end; justify-content: space-around; gap: 4px; overflow-x: auto;">${spendCols}</div>
       </div>
       <div style="padding: 14px; border: 1px solid var(--color-stone-border); border-radius: 10px;">
         <div style="font-size: 12.5px; font-weight: 600; color: var(--color-ink-black); margin-bottom: 12px;">
-          2B. Biểu đồ Lượt Tiếp cận (Reach) &amp; Tương tác theo từng Ngày (${escapeHtml(project.dateRange)})
+          2B. Biểu đồ Lượt Tiếp cận (Reach) &amp; Tương tác theo từng Ngày (${escapeHtml(dateRange)})
         </div>
         <div style="display: flex; align-items: flex-end; justify-content: space-around; gap: 4px; overflow-x: auto;">${reachCols}</div>
       </div>
@@ -1834,9 +2275,8 @@ function renderVisualCharts(project, totals) {
     return;
   }
 
-  // Mode 3: Current Period vs Comparison Period
-  const prev = project.prevMetrics || { spend: 0, gmv: 0, messages: 0, reach: 0, engagement: 0 };
-  const cmpRangeLabel = `${formatIsoToVNDate(project.compareStartDate || "")} – ${formatIsoToVNDate(project.compareEndDate || "")}`;
+  const prev = ctx.prevMetrics || { spend: 0, gmv: 0, messages: 0, reach: 0, engagement: 0 };
+  const cmpRangeLabel = `${formatIsoToVNDate(compareStartDate || "")} – ${formatIsoToVNDate(compareEndDate || "")}`;
 
   const buildCompareRow = (label, currVal, prevVal, unit = "") => {
     const maxV = Math.max(currVal, prevVal, 1);
@@ -1859,7 +2299,7 @@ function renderVisualCharts(project, totals) {
   container.innerHTML = `
     <div style="padding: 14px; border: 1px solid var(--color-stone-border); border-radius: 10px;">
       <div style="font-size: 12.5px; font-weight: 600; color: var(--color-ink-black); margin-bottom: 12px;">
-        Đối chiếu Hiệu suất Tài chính: Kỳ này (${escapeHtml(project.dateRange)}) vs Kỳ so sánh (${escapeHtml(cmpRangeLabel)})
+        Đối chiếu Hiệu suất Tài chính: Kỳ này (${escapeHtml(dateRange)}) vs Kỳ so sánh (${escapeHtml(cmpRangeLabel)})
       </div>
       ${buildCompareRow("Chi phí đã chạy", totals.spend, prev.spend, "đ")}
       ${buildCompareRow("Doanh thu (GMV)", totals.gmv, prev.gmv, "đ")}
@@ -1893,8 +2333,10 @@ function toggleAdGroupStatus(agId) {
   showToast(`Đã chuyển trạng thái nhóm sang: ${ag.delivery}`);
 }
 
-function toggleAdGroupInclude(agId, checked) {
-  const project = getCurrentProject();
+function toggleAdGroupInclude(agId, checked, projectId = "") {
+  const project = projectId
+    ? (appState.projects || []).find((p) => p.id === projectId)
+    : getCurrentProject();
   if (!project) return;
   const ag = (project.adGroups || []).find((g) => g.id === agId);
   if (!ag) return;
@@ -2207,6 +2649,11 @@ function removeAccount(accId) {
 function deleteProject(projId) {
   appState.projects = appState.projects.filter((p) => p.id !== projId);
   currentProjectId = appState.projects.length > 0 ? appState.projects[0].id : "";
+  if (appState.projects.length === 0) {
+    monitorScope = "";
+  } else if (monitorScope === projId) {
+    monitorScope = "__ALL__";
+  }
   persistState();
   loadProjectIntoEditor();
   renderAll();
@@ -2230,7 +2677,14 @@ function changeProjectAccount(projectId, newAccountId) {
 
 function loadProjectIntoEditor() {
   const project = getCurrentProject();
+  const projSel = document.getElementById("edit-report-project-select");
   const titleInput = document.getElementById("edit-report-title");
+  const startDateInput = document.getElementById("edit-start-date");
+  const startTimeInput = document.getElementById("edit-start-time");
+  const endDateInput = document.getElementById("edit-end-date");
+  const endTimeInput = document.getElementById("edit-end-time");
+  const genDateInput = document.getElementById("edit-report-gen-date");
+  const genTimeInput = document.getElementById("edit-report-gen-time");
   const datesInput = document.getElementById("edit-report-dates");
   const accSelect = document.getElementById("edit-linked-account");
   const vatInput = document.getElementById("edit-vat-note");
@@ -2240,6 +2694,12 @@ function loadProjectIntoEditor() {
 
   if (!project) {
     if (titleInput) titleInput.value = "";
+    if (startDateInput) startDateInput.value = "";
+    if (startTimeInput) startTimeInput.value = "00:00";
+    if (endDateInput) endDateInput.value = "";
+    if (endTimeInput) endTimeInput.value = "23:59";
+    if (genDateInput) genDateInput.value = getLocalIsoDate();
+    if (genTimeInput) genTimeInput.value = getLocalTimeHM();
     if (datesInput) datesInput.value = "";
     if (vatInput) vatInput.value = "Chi phí quảng cáo chưa gồm VAT 10%.";
     if (kqInput) kqInput.value = "";
@@ -2248,13 +2708,60 @@ function loadProjectIntoEditor() {
     return;
   }
 
+  if (projSel) projSel.value = project.id;
   if (titleInput) titleInput.value = project.reportTitle || "";
+  if (startDateInput) startDateInput.value = project.startDate || getLocalIsoDate();
+  if (startTimeInput) startTimeInput.value = project.startTime || "00:00";
+  if (endDateInput) endDateInput.value = project.endDate || getLocalIsoDate();
+  if (endTimeInput) endTimeInput.value = project.endTime || "23:59";
+  if (genDateInput) genDateInput.value = project.reportDate || getLocalIsoDate();
+  if (genTimeInput) genTimeInput.value = project.reportTime || getLocalTimeHM();
   if (datesInput) datesInput.value = project.dateRange || "";
   if (accSelect) accSelect.value = project.accountId || "";
   if (vatInput) vatInput.value = project.vatNote || "Chi phí quảng cáo chưa gồm VAT 10%.";
   if (kqInput) kqInput.value = project.evaluation?.ketQua || "";
   if (dgInput) dgInput.value = project.evaluation?.danhGia || "";
   if (tuInput) tuInput.value = project.evaluation?.toiUu || "";
+}
+
+function setNowForEditorReportTime() {
+  const genDateInput = document.getElementById("edit-report-gen-date");
+  const genTimeInput = document.getElementById("edit-report-gen-time");
+  if (genDateInput) genDateInput.value = getLocalIsoDate();
+  if (genTimeInput) genTimeInput.value = getLocalTimeHM();
+  liveUpdatePreviewFromEditor();
+}
+
+function onReportDateTimeChange() {
+  const project = getCurrentProject();
+  if (!project) return;
+  const sDate = document.getElementById("edit-start-date")?.value || project.startDate || getLocalIsoDate();
+  const sTime = document.getElementById("edit-start-time")?.value || "00:00";
+  const eDate = document.getElementById("edit-end-date")?.value || project.endDate || getLocalIsoDate();
+  const eTime = document.getElementById("edit-end-time")?.value || "23:59";
+
+  project.startDate = sDate;
+  project.startTime = sTime;
+  project.endDate = eDate;
+  project.endTime = eTime;
+  project.datePreset = "custom";
+  const formatted = formatDateTimeRangeLabel(sDate, sTime, eDate, eTime);
+  project.dateRange = formatted;
+
+  const datesInput = document.getElementById("edit-report-dates");
+  if (datesInput) datesInput.value = formatted;
+
+  // Keep top toolbar date/time inputs in sync
+  const fbStart = document.getElementById("fb-start-date");
+  const fbStartTime = document.getElementById("fb-start-time");
+  const fbEnd = document.getElementById("fb-end-date");
+  const fbEndTime = document.getElementById("fb-end-time");
+  if (fbStart) fbStart.value = sDate;
+  if (fbStartTime) fbStartTime.value = sTime;
+  if (fbEnd) fbEnd.value = eDate;
+  if (fbEndTime) fbEndTime.value = eTime;
+
+  liveUpdatePreviewFromEditor();
 }
 
 function liveUpdatePreviewFromEditor() {
@@ -2265,6 +2772,12 @@ function liveUpdatePreviewFromEditor() {
   project.dateRange = document.getElementById("edit-report-dates")?.value || project.dateRange;
   project.accountId = document.getElementById("edit-linked-account")?.value || project.accountId;
   project.vatNote = document.getElementById("edit-vat-note")?.value || project.vatNote;
+  project.startDate = document.getElementById("edit-start-date")?.value || project.startDate;
+  project.startTime = document.getElementById("edit-start-time")?.value || project.startTime || "00:00";
+  project.endDate = document.getElementById("edit-end-date")?.value || project.endDate;
+  project.endTime = document.getElementById("edit-end-time")?.value || project.endTime || "23:59";
+  project.reportDate = document.getElementById("edit-report-gen-date")?.value || project.reportDate || getLocalIsoDate();
+  project.reportTime = document.getElementById("edit-report-gen-time")?.value || project.reportTime || getLocalTimeHM();
 
   project.evaluation = {
     ketQua: document.getElementById("edit-eval-ketqua")?.value || "",
@@ -2300,6 +2813,34 @@ function saveDraftOnly() {
   showToast("Đã lưu & cập nhật lại bản nháp báo cáo!");
 }
 
+function generateAutoEvaluationObj(adGroups, totals) {
+  const included = totals.groups || adGroups || [];
+  const sortedByMessages = [...included].sort((a, b) => (b.messages || 0) - (a.messages || 0));
+  const sortedByEngagement = [...included].sort((a, b) => (b.engagement || 0) - (a.engagement || 0));
+  const bestMsgGroup = sortedByMessages[0];
+  const bestEngGroup = sortedByEngagement[0];
+
+  const ketQua =
+    totals.messages > 0
+      ? `Đạt ${fmtVN(totals.messages)} tin nhắn với tổng chi phí ${fmtVN(totals.spend)}đ (CP/KQ TB ${fmtVN(totals.cpr)}đ/tin nhắn${totals.gmv > 0 ? `, GMV ${fmtVN(totals.gmv)}đ, ROAS ${totals.roas}x` : ""}, tiếp cận ${fmtVN(totals.reach)}).`
+      : `Chi tiêu ${fmtVN(totals.spend)}đ, đạt ${fmtVN(totals.reach)} tiếp cận, ${fmtVN(totals.impressions)} hiển thị và ${fmtVN(totals.engagement)} tương tác (CPC TB ${fmtVN(totals.avgCpc)}đ, CTR ${totals.avgCtr}%).`;
+
+  let danhGia = "Chưa có dữ liệu nhóm quảng cáo trong kỳ.";
+  if (bestMsgGroup && (bestMsgGroup.messages || 0) > 0) {
+    const bestCpr = Math.round((bestMsgGroup.spend || 0) / bestMsgGroup.messages);
+    danhGia = `Nhóm “${bestMsgGroup.name}” hiệu quả nhất với ${fmtVN(bestMsgGroup.messages)} tin nhắn (CP/KQ ${fmtVN(bestCpr)}đ).`;
+  } else if (bestEngGroup && (bestEngGroup.spend || 0) > 0) {
+    danhGia = `Nhóm “${bestEngGroup.name}” dẫn đầu với ${fmtVN(bestEngGroup.engagement)} tương tác và ${fmtVN(bestEngGroup.reach)} tiếp cận (CTR ${bestEngGroup.ctr || 0}%).`;
+  }
+
+  const toiUu =
+    totals.messages > 0
+      ? "Tắt các nhóm quảng cáo CPC/CP-KQ cao không ra tin nhắn; tập trung và tăng ngân sách vào các nhóm ra tin nhắn rẻ nhất."
+      : "Tối ưu lại nội dung/hình ảnh bài chạy, kiểm tra mục tiêu chiến dịch và tắt các nhóm CPC cao / CTR thấp.";
+
+  return { ketQua, danhGia, toiUu };
+}
+
 function autoGenerateEvaluation() {
   const project = getCurrentProject();
   if (!project) {
@@ -2307,16 +2848,7 @@ function autoGenerateEvaluation() {
     return;
   }
   const totals = computeProjectTotals(project);
-  const sortedByMessages = [...totals.groups].sort((a, b) => (b.messages || 0) - (a.messages || 0));
-  const bestGroup = sortedByMessages[0];
-
-  project.evaluation = {
-    ketQua: `${fmtVN(totals.messages)} tin nhắn, chi phí trung bình ${fmtVN(totals.cpr)}đ/tin nhắn${totals.gmv > 0 ? ` (GMV đạt ${fmtVN(totals.gmv)}đ, CPC TB ${fmtVN(totals.avgCpc)}đ)` : ""}.`,
-    danhGia: bestGroup
-      ? `Nhóm “${bestGroup.name}” mang lại ${fmtVN(bestGroup.messages)} tin nhắn, cao nhất trong kỳ.`
-      : "Chưa có dữ liệu nhóm quảng cáo.",
-    toiUu: `Tắt các bài quảng cáo chi phí cao không ra tin nhắn, tập trung ngân sách vào nhóm quảng cáo hiệu quả tốt nhất.`
-  };
+  project.evaluation = generateAutoEvaluationObj(project.adGroups, totals);
 
   loadProjectIntoEditor();
   renderReportPreview();
@@ -2324,41 +2856,22 @@ function autoGenerateEvaluation() {
   showToast("Đã tự động tổng hợp nhận xét từ bảng số liệu!");
 }
 
-function renderReportPreview() {
-  const project = getCurrentProject();
-  const sheet = document.getElementById("pdf-printable-area");
-  const accIndicator = document.getElementById("preview-account-indicator");
+// Reusable A4 HTML builder used by Single Preview, Batch Preview Modal, and Backend ZIP PDF Renderer
+function buildReportA4SheetHtml(reportData, opts = {}) {
+  const showExtendedCols = opts.showExtendedCols === true;
+  const showPage2 = opts.showPage2 !== false;
+  const showPage3 = opts.showPage3 !== false;
 
-  if (!project) {
-    if (accIndicator) accIndicator.textContent = "Chưa có dự án";
-    if (sheet) {
-      sheet.innerHTML = `
-        <div style="text-align: center; padding: 64px 20px; font-family: var(--font-inter); color: var(--color-warm-gray);">
-          <h3 style="color: var(--color-ink-black); font-weight: 500; margin-bottom: 8px;">Chưa có dự án để hiển thị bản xem trước PDF</h3>
-          <p style="font-size: 13px; margin-bottom: 16px;">Hãy thêm Tài khoản Ads và bấm <strong>+ Tạo dự án mới</strong> để khởi tạo báo cáo theo mẫu Master Panda.</p>
-          <button type="button" class="btn-outline-cyan" onclick="openAddProjectModal()">+ Tạo dự án mới</button>
-        </div>
-      `;
-    }
-    return;
-  }
-
-  const totals = computeProjectTotals(project);
-  const linkedAcc = getAccountById(project.accountId);
-
-  if (accIndicator) {
-    accIndicator.textContent = linkedAcc
-      ? `Tài khoản Ads: ${linkedAcc.name} (${linkedAcc.id})`
-      : "Chưa nối tài khoản";
-  }
-
-  const showExtendedCols = document.getElementById("toggle-pdf-extended-cols")?.checked === true;
-  const showPage2 = document.getElementById("toggle-page2-meta")?.checked !== false;
-  const showPage3 = document.getElementById("toggle-page3-daily")?.checked !== false;
+  const adGroups = reportData.adGroups || [];
+  const dailyMetrics = reportData.dailyMetrics || [];
+  const totals = computeTotalsFromAdGroups(adGroups);
+  const accLabel = reportData.accountName
+    ? `${reportData.accountName} (${reportData.accountId || ""})`
+    : reportData.accountId || "";
 
   const page1RowsHtml =
     totals.groups.length === 0
-      ? `<tr><td colspan="${showExtendedCols ? 10 : 7}" style="text-align:center; padding: 16px; color:#666;">Chưa có nhóm quảng cáo nào. Nhấn "+ Thêm nhóm quảng cáo" để bổ sung số liệu.</td></tr>`
+      ? `<tr><td colspan="${showExtendedCols ? 10 : 7}" style="text-align:center; padding: 16px; color:#666;">Chưa có nhóm quảng cáo nào trong kỳ này.</td></tr>`
       : totals.groups
           .map((g) => {
             const cprText = g.messages > 0 ? fmtVN(Math.round(g.spend / g.messages)) : "—";
@@ -2379,7 +2892,7 @@ function renderReportPreview() {
           })
           .join("");
 
-  const page2RowsHtml = (project.adGroups || [])
+  const page2RowsHtml = adGroups
     .map((g) => {
       const cprText = g.messages > 0 ? `${fmtVN(Math.round(g.spend / g.messages))} ₫` : "—";
       const isLive = g.status === "active";
@@ -2407,9 +2920,9 @@ function renderReportPreview() {
     .join("");
 
   const page3RowsHtml =
-    (project.dailyMetrics || []).length === 0
-      ? `<tr><td colspan="${showExtendedCols ? 11 : 8}" style="text-align:center; padding: 16px; color:#666;">Chưa có số liệu hàng ngày. Nhấn "+ Thêm dòng số liệu ngày" để bổ sung.</td></tr>`
-      : (project.dailyMetrics || [])
+    dailyMetrics.length === 0
+      ? `<tr><td colspan="${showExtendedCols ? 11 : 8}" style="text-align:center; padding: 16px; color:#666;">Chưa có số liệu hàng ngày trong kỳ báo cáo.</td></tr>`
+      : dailyMetrics
           .map((d) => {
             const cprText = d.messages > 0 ? fmtVN(Math.round(d.spend / d.messages)) : "—";
             return `
@@ -2430,13 +2943,19 @@ function renderReportPreview() {
           })
           .join("");
 
-  if (!sheet) return;
+  const repGenDate = reportData.reportDate || "";
+  const repGenTime = reportData.reportTime || "";
+  const generatedMetaText =
+    repGenDate || repGenTime
+      ? `Thời điểm lập báo cáo: ${repGenTime ? `${repGenTime} · ` : ""}${repGenDate ? formatIsoToVNDate(repGenDate) : ""}`
+      : "";
 
-  sheet.innerHTML = `
+  return `
     <!-- ==================== TRANG 1: BÁO CÁO TỔNG QUAN & NHẬN XÉT ==================== -->
     <div class="pdf-page-1">
-      <h1 class="pdf-main-title">${escapeHtml(project.reportTitle)}</h1>
-      <div class="pdf-date-subtitle">${escapeHtml(project.dateRange)}</div>
+      <h1 class="pdf-main-title">${escapeHtml(reportData.reportTitle || "")}</h1>
+      <div class="pdf-date-subtitle">${escapeHtml(reportData.dateRange || "")}</div>
+      ${generatedMetaText ? `<div class="pdf-generated-meta">${escapeHtml(generatedMetaText)}</div>` : ""}
 
       <div class="pdf-summary-boxes">
         <div class="pdf-summary-box">
@@ -2461,7 +2980,7 @@ function renderReportPreview() {
         </div>
       </div>
 
-      <div class="pdf-vat-note">${escapeHtml(project.vatNote)}</div>
+      <div class="pdf-vat-note">${escapeHtml(reportData.vatNote || "Chi phí quảng cáo chưa gồm VAT 10%.")}</div>
 
       <h2 class="pdf-section-title">Kết quả từng nhóm quảng cáo</h2>
       <table class="pdf-table">
@@ -2486,9 +3005,9 @@ function renderReportPreview() {
 
       <h2 class="pdf-section-title">Tổng quan &amp; nhận xét</h2>
       <div class="pdf-eval-box">
-        <div><strong>KẾT QUẢ:</strong> ${escapeHtml(project.evaluation?.ketQua || "Chưa nhập")}</div>
-        <div><strong>ĐÁNH GIÁ:</strong> ${escapeHtml(project.evaluation?.danhGia || "Chưa nhập")}</div>
-        <div><strong>THỰC HIỆN TỐI ƯU:</strong> ${escapeHtml(project.evaluation?.toiUu || "Chưa nhập")}</div>
+        <div><strong>KẾT QUẢ:</strong> ${escapeHtml(reportData.evaluation?.ketQua || "Chưa nhập")}</div>
+        <div><strong>ĐÁNH GIÁ:</strong> ${escapeHtml(reportData.evaluation?.danhGia || "Chưa nhập")}</div>
+        <div><strong>THỰC HIỆN TỐI ƯU:</strong> ${escapeHtml(reportData.evaluation?.toiUu || "Chưa nhập")}</div>
       </div>
     </div>
 
@@ -2503,10 +3022,10 @@ function renderReportPreview() {
         <div class="meta-manager-toolbar">
           <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
             <span class="meta-tab-badge">Chiến dịch</span>
-            <span class="meta-tab-badge" style="background:#e7f3ff; color:#1877f2;">Nhóm quảng cáo (${(project.adGroups || []).length})</span>
+            <span class="meta-tab-badge" style="background:#e7f3ff; color:#1877f2;">Nhóm quảng cáo (${adGroups.length})</span>
             <span class="meta-tab-badge">Quảng cáo</span>
           </div>
-          <div style="font-weight: 600; color: #1c1e21;">📅 ${escapeHtml(project.dateRange)}</div>
+          <div style="font-weight: 600; color: #1c1e21;">📅 ${escapeHtml(reportData.dateRange || "")}</div>
         </div>
         <div class="meta-manager-toolbar" style="background: #ffffff;">
           <div style="display: flex; align-items: center; gap: 6px;">
@@ -2515,7 +3034,7 @@ function renderReportPreview() {
             <span style="padding: 3px 8px; border: 1px solid #ccd0d5; border-radius: 4px;">Chỉnh sửa</span>
           </div>
           <div style="font-size: 10.5px; color: #65676b;">
-            Tài khoản Ads: <strong>${escapeHtml(linkedAcc ? `${linkedAcc.name} (${linkedAcc.id})` : project.accountId)}</strong>
+            Tài khoản Ads: <strong>${escapeHtml(accLabel)}</strong>
           </div>
         </div>
         <table class="meta-table">
@@ -2542,7 +3061,7 @@ function renderReportPreview() {
             <tr style="background: #f5f6f7; font-weight: 700;">
               <td></td>
               <td>Tổng cộng</td>
-              <td>Kết quả từ ${(project.adGroups || []).length} nhóm quảng cáo</td>
+              <td>Kết quả từ ${adGroups.length} nhóm quảng cáo</td>
               <td></td>
               <td>${fmtVN(totals.messages)}</td>
               <td>${fmtVN(totals.cpr)} ₫</td>
@@ -2570,7 +3089,7 @@ function renderReportPreview() {
     <div class="pdf-page-divider no-print"><span>Ngắt trang PDF · Trang 3</span></div>
     <div class="pdf-page-break">
       <h2 class="pdf-main-title" style="font-size: 24px;">SỐ LIỆU HÀNG NGÀY</h2>
-      <div class="pdf-date-subtitle">${escapeHtml(project.dateRange)}</div>
+      <div class="pdf-date-subtitle">${escapeHtml(reportData.dateRange || "")}</div>
       <table class="pdf-table">
         <thead>
           <tr>
@@ -2596,6 +3115,46 @@ function renderReportPreview() {
         : ""
     }
   `;
+}
+
+function renderReportPreview() {
+  const project = getCurrentProject();
+  const sheet = document.getElementById("pdf-printable-area");
+  const accIndicator = document.getElementById("preview-account-indicator");
+
+  if (!project) {
+    if (accIndicator) accIndicator.textContent = "Chưa có dự án";
+    if (sheet) {
+      sheet.innerHTML = `
+        <div style="text-align: center; padding: 64px 20px; font-family: var(--font-inter); color: var(--color-warm-gray);">
+          <h3 style="color: var(--color-ink-black); font-weight: 500; margin-bottom: 8px;">Chưa có dự án để hiển thị bản xem trước PDF</h3>
+          <p style="font-size: 13px; margin-bottom: 16px;">Hãy thêm Tài khoản Ads và bấm <strong>+ Tạo dự án mới</strong> để khởi tạo báo cáo theo mẫu Master Panda.</p>
+          <button type="button" class="btn-outline-cyan" onclick="openAddProjectModal()">+ Tạo dự án mới</button>
+        </div>
+      `;
+    }
+    return;
+  }
+
+  const linkedAcc = getAccountById(project.accountId);
+  if (accIndicator) {
+    accIndicator.textContent = linkedAcc
+      ? `Tài khoản Ads: ${linkedAcc.name} (${linkedAcc.id})`
+      : "Chưa nối tài khoản";
+  }
+
+  if (!sheet) return;
+  sheet.innerHTML = buildReportA4SheetHtml(
+    {
+      ...project,
+      accountName: linkedAcc ? linkedAcc.name : project.accountId
+    },
+    {
+      showExtendedCols: document.getElementById("toggle-pdf-extended-cols")?.checked === true,
+      showPage2: document.getElementById("toggle-page2-meta")?.checked !== false,
+      showPage3: document.getElementById("toggle-page3-daily")?.checked !== false
+    }
+  );
 }
 
 /* ==========================================================================
@@ -2757,7 +3316,7 @@ function handleAddProject(e) {
     return;
   }
 
-  const formattedDates = `${formatIsoToVNDate(startVal)} – ${formatIsoToVNDate(endVal)}`;
+  const formattedDates = formatDateTimeRangeLabel(startVal, "00:00", endVal, "23:59");
   const newProjId = "proj_" + Date.now();
 
   const newProj = {
@@ -2766,7 +3325,11 @@ function handleAddProject(e) {
     reportTitle: `BÁO CÁO FACEBOOK ADS – ${name}`,
     datePreset: "custom",
     startDate: startVal,
+    startTime: "00:00",
     endDate: endVal,
+    endTime: "23:59",
+    reportDate: getLocalIsoDate(),
+    reportTime: getLocalTimeHM(),
     dateRange: formattedDates,
     accountId: accId,
     vatNote,
@@ -2794,6 +3357,9 @@ function handleAddProject(e) {
 
   appState.projects.push(newProj);
   currentProjectId = newProjId;
+  if (!monitorScope) {
+    monitorScope = "__ALL__";
+  }
   closeDialog("modal-add-project");
   syncDateControlsFromProject();
   loadProjectIntoEditor();
@@ -2944,8 +3510,14 @@ function openApproveExportModal() {
 
   const summaryBox = document.getElementById("approve-summary-box");
   if (summaryBox) {
+    const genInfo =
+      project.reportDate || project.reportTime
+        ? `${project.reportTime || ""} · ${formatIsoToVNDate(project.reportDate || "")}`
+        : `${getLocalTimeHM()} · ${formatIsoToVNDate(getLocalIsoDate())}`;
     summaryBox.innerHTML = `
+      <div><strong>Dự án báo cáo:</strong> ${escapeHtml(project.name)}</div>
       <div><strong>Tiêu đề PDF:</strong> ${escapeHtml(project.reportTitle)} (${escapeHtml(project.dateRange)})</div>
+      <div><strong>Ngày &amp; Giờ lập báo cáo:</strong> ${escapeHtml(genInfo)}</div>
       <div><strong>Tài khoản Ads kết nối:</strong> ${escapeHtml(acc ? `${acc.name} (${acc.id})` : project.accountId)}</div>
       <div><strong>Chỉ số tổng hợp:</strong> Chi phí <strong>${fmtVN(totals.spend)}đ</strong> · GMV <strong>${fmtVN(totals.gmv)}đ</strong> (ROAS ${totals.roas}x) · <strong>${fmtVN(totals.messages)}</strong> tin nhắn · CPC TB <strong>${fmtVN(totals.avgCpc)}đ</strong> · <strong>${fmtVN(totals.engagement)}</strong> tương tác · <strong>${fmtVN(totals.reach)}</strong> tiếp cận · <strong>${fmtVN(totals.impressions)}</strong> hiển thị</div>
       <div style="padding-top: 6px; border-top: 1px solid var(--color-stone-border);">
@@ -2957,6 +3529,134 @@ function openApproveExportModal() {
   }
 
   openDialog("modal-approve-export");
+}
+
+/* ==========================================================================
+   MODAL 9: CHỌN DỰ ÁN BÁO CÁO, CHỌN GIỜ VÀ NGÀY
+   ========================================================================== */
+
+function openReportPickerModal(preselectProjectId = "") {
+  const projects = appState.projects || [];
+  const warnBox = document.getElementById("report-picker-empty-warning");
+  const formEl = document.getElementById("form-select-report");
+  const projSel = document.getElementById("report-picker-project");
+
+  if (projects.length === 0) {
+    if (warnBox) warnBox.style.display = "block";
+    if (formEl) formEl.style.display = "none";
+    openDialog("modal-select-report");
+    return;
+  }
+
+  if (warnBox) warnBox.style.display = "none";
+  if (formEl) formEl.style.display = "block";
+
+  const targetId =
+    preselectProjectId && projects.some((p) => p.id === preselectProjectId)
+      ? preselectProjectId
+      : currentProjectId && projects.some((p) => p.id === currentProjectId)
+      ? currentProjectId
+      : projects[0].id;
+
+  if (projSel) {
+    projSel.innerHTML = projects
+      .map((p) => {
+        const acc = getAccountById(p.accountId);
+        const cnt = (p.adGroups || []).length;
+        return `<option value="${escapeHtml(p.id)}" ${p.id === targetId ? "selected" : ""}>📁 ${escapeHtml(p.name)} — TK: ${escapeHtml(acc ? acc.name : p.accountId)} (${cnt} camp)</option>`;
+      })
+      .join("");
+  }
+
+  onChangeReportPickerProject(targetId);
+  openDialog("modal-select-report");
+}
+
+function onChangeReportPickerProject(projectId) {
+  const project = (appState.projects || []).find((p) => p.id === projectId);
+  const todayIso = getLocalIsoDate();
+  const nowHM = getLocalTimeHM();
+
+  const sDateEl = document.getElementById("report-picker-start-date");
+  const sTimeEl = document.getElementById("report-picker-start-time");
+  const eDateEl = document.getElementById("report-picker-end-date");
+  const eTimeEl = document.getElementById("report-picker-end-time");
+  const gDateEl = document.getElementById("report-picker-gen-date");
+  const gTimeEl = document.getElementById("report-picker-gen-time");
+
+  if (sDateEl) sDateEl.value = project?.startDate || document.getElementById("fb-start-date")?.value || todayIso;
+  if (sTimeEl) sTimeEl.value = project?.startTime || document.getElementById("fb-start-time")?.value || "00:00";
+  if (eDateEl) eDateEl.value = project?.endDate || document.getElementById("fb-end-date")?.value || todayIso;
+  if (eTimeEl) eTimeEl.value = project?.endTime || document.getElementById("fb-end-time")?.value || "23:59";
+  if (gDateEl) gDateEl.value = project?.reportDate || todayIso;
+  if (gTimeEl) gTimeEl.value = project?.reportTime || nowHM;
+}
+
+function setNowForPickerReportTime() {
+  const gDateEl = document.getElementById("report-picker-gen-date");
+  const gTimeEl = document.getElementById("report-picker-gen-time");
+  if (gDateEl) gDateEl.value = getLocalIsoDate();
+  if (gTimeEl) gTimeEl.value = getLocalTimeHM();
+}
+
+async function handleApplyReportPicker(e, shouldSyncFirst = false) {
+  if (e && typeof e.preventDefault === "function") e.preventDefault();
+  const projId = document.getElementById("report-picker-project")?.value;
+  const project = (appState.projects || []).find((p) => p.id === projId);
+  if (!project) {
+    showToast("Vui lòng chọn dự án cần báo cáo!");
+    return;
+  }
+
+  const sDate = document.getElementById("report-picker-start-date")?.value || getLocalIsoDate();
+  const sTime = document.getElementById("report-picker-start-time")?.value || "00:00";
+  const eDate = document.getElementById("report-picker-end-date")?.value || getLocalIsoDate();
+  const eTime = document.getElementById("report-picker-end-time")?.value || "23:59";
+  const gDate = document.getElementById("report-picker-gen-date")?.value || getLocalIsoDate();
+  const gTime = document.getElementById("report-picker-gen-time")?.value || getLocalTimeHM();
+
+  const cmpMode = document.getElementById("fb-compare-preset")?.value || "prev_period";
+  const prevWin = computePreviousWindow(sDate, eDate, cmpMode);
+
+  currentProjectId = project.id;
+  project.datePreset = "custom";
+  project.startDate = sDate;
+  project.startTime = sTime;
+  project.endDate = eDate;
+  project.endTime = eTime;
+  project.reportDate = gDate;
+  project.reportTime = gTime;
+  project.compareStartDate = prevWin.cmpStart;
+  project.compareEndDate = prevWin.cmpEnd;
+  project.dateRange = formatDateTimeRangeLabel(sDate, sTime, eDate, eTime);
+
+  closeDialog("modal-select-report");
+  syncDateControlsFromProject();
+  loadProjectIntoEditor();
+  switchTab("report");
+
+  if (shouldSyncFirst) {
+    showToast(`Đang quét dữ liệu mới cho dự án ${project.name} (${project.dateRange})...`);
+    const res = await syncSingleProjectData(project, {
+      startDate: sDate,
+      startTime: sTime,
+      endDate: eDate,
+      endTime: eTime,
+      compareStartDate: prevWin.cmpStart,
+      compareEndDate: prevWin.cmpEnd
+    });
+    if (!res.ok && res.error) {
+      showToast(res.error);
+    } else {
+      showToast(`Đã cập nhật số liệu mới cho báo cáo ${project.name}!`);
+    }
+  } else {
+    showToast(`Đã chọn báo cáo dự án ${project.name} · Kỳ: ${project.dateRange} · Lập lúc ${gTime} ${formatIsoToVNDate(gDate)}`);
+  }
+
+  loadProjectIntoEditor();
+  persistState();
+  renderAll();
 }
 
 function confirmAndExportPDF() {
@@ -3085,6 +3785,12 @@ function renderArchivesView() {
         keys: "PK: report_id · FK: project_id, account_id",
         desc: "Kho lưu trữ các Hồ sơ Báo cáo PDF đã được Admin phê duyệt và xuất in",
         count: t.printed_reports ?? 0
+      },
+      {
+        table: "batch_reports",
+        keys: "PK: batch_id",
+        desc: "Quản lý các Đợt Báo cáo Hàng loạt (Nháp → Chờ duyệt → Admin nhận xét → Xuất file ZIP)",
+        count: t.batch_reports ?? (appState.batchReports || []).length
       },
       {
         table: "sync_logs",
@@ -3248,6 +3954,842 @@ function openArchivedReport(repId, triggerPrint = false) {
     setTimeout(() => {
       window.print();
     }, 200);
+  }
+}
+
+/* ==========================================================================
+   VIEW 4: BÁO CÁO HÀNG LOẠT (NHÁP -> CHỜ DUYỆT -> ADMIN NHẬN XÉT -> XUẤT ZIP)
+   ========================================================================== */
+
+function getActiveBatch() {
+  const list = appState.batchReports || [];
+  if (list.length === 0) return null;
+  return list.find((b) => b.id === currentBatchId) || list[0];
+}
+
+function getBatchStatusMeta(status) {
+  switch (status) {
+    case "pending_approval":
+      return { label: "⏳ Chờ duyệt (Admin nhận xét)", cls: "pending_approval" };
+    case "approved":
+      return { label: "✅ Đã duyệt OK (Sẵn sàng xuất ZIP)", cls: "approved" };
+    case "exported":
+      return { label: "📦 Đã xuất ZIP", cls: "exported" };
+    default:
+      return { label: "📝 Nháp", cls: "draft" };
+  }
+}
+
+function recomputeBatchStatus(batch) {
+  if (!batch || !Array.isArray(batch.items) || batch.items.length === 0) return;
+  const allApproved = batch.items.every((it) => it.status === "approved");
+  const anyPendingOrApproved = batch.items.some(
+    (it) => it.status === "pending_approval" || it.status === "approved"
+  );
+  if (allApproved) {
+    batch.status = batch.exportedAt ? "exported" : "approved";
+  } else if (anyPendingOrApproved) {
+    batch.status = "pending_approval";
+    batch.exportedAt = "";
+  } else {
+    batch.status = "draft";
+    batch.exportedAt = "";
+  }
+}
+
+function openCreateBatchModal() {
+  const projects = appState.projects || [];
+  const warnBox = document.getElementById("batch-create-empty-warning");
+  const formEl = document.getElementById("form-create-batch");
+  const listEl = document.getElementById("batch-projects-checklist");
+
+  if (projects.length === 0) {
+    if (warnBox) warnBox.style.display = "block";
+    if (formEl) formEl.style.display = "none";
+    openDialog("modal-create-batch");
+    return;
+  }
+
+  if (warnBox) warnBox.style.display = "none";
+  if (formEl) formEl.style.display = "block";
+
+  const todayIso = getLocalIsoDate();
+  const nowHM = getLocalTimeHM();
+  const tbStart = document.getElementById("fb-start-date")?.value || projects[0]?.startDate || todayIso;
+  const tbStartTime = document.getElementById("fb-start-time")?.value || projects[0]?.startTime || "00:00";
+  const tbEnd = document.getElementById("fb-end-date")?.value || projects[0]?.endDate || todayIso;
+  const tbEndTime = document.getElementById("fb-end-time")?.value || projects[0]?.endTime || "23:59";
+
+  const nameInput = document.getElementById("batch-name-input");
+  if (nameInput) {
+    nameInput.value = `Báo cáo hàng loạt ${formatIsoToVNDate(tbStart)} – ${formatIsoToVNDate(tbEnd)}`;
+  }
+  const sDateEl = document.getElementById("batch-start-date");
+  const sTimeEl = document.getElementById("batch-start-time");
+  const eDateEl = document.getElementById("batch-end-date");
+  const eTimeEl = document.getElementById("batch-end-time");
+  const gDateEl = document.getElementById("batch-gen-date");
+  const gTimeEl = document.getElementById("batch-gen-time");
+
+  if (sDateEl) sDateEl.value = tbStart;
+  if (sTimeEl) sTimeEl.value = tbStartTime;
+  if (eDateEl) eDateEl.value = tbEnd;
+  if (eTimeEl) eTimeEl.value = tbEndTime;
+  if (gDateEl) gDateEl.value = todayIso;
+  if (gTimeEl) gTimeEl.value = nowHM;
+
+  if (listEl) {
+    listEl.innerHTML = projects
+      .map((p) => {
+        const acc = getAccountById(p.accountId);
+        const pt = computeProjectTotals(p);
+        const campCnt = (p.adGroups || []).length;
+        return `
+        <label class="batch-check-row">
+          <div style="display: flex; align-items: center; gap: 10px;">
+            <input type="checkbox" class="batch-proj-checkbox" value="${escapeHtml(p.id)}" checked onchange="updateBatchSelectedCount()" />
+            <div>
+              <div style="font-size: 13px; font-weight: 600; color: var(--color-ink-black);">📁 ${escapeHtml(p.name)}</div>
+              <div style="font-size: 11px; color: var(--color-warm-gray);">
+                TK Ads: ${escapeHtml(acc ? `${acc.name} (${acc.id})` : p.accountId)} · ${campCnt} chiến dịch
+              </div>
+            </div>
+          </div>
+          <div style="text-align: right; white-space: nowrap;">
+            <div style="font-size: 12.5px; font-weight: 600; color: var(--color-ink-black);">${fmtVN(pt.spend)}đ</div>
+            <div style="font-size: 11px; color: var(--color-positive-green);">${fmtVN(pt.messages)} tin nhắn</div>
+          </div>
+        </label>
+      `;
+      })
+      .join("");
+  }
+
+  updateBatchSelectedCount();
+  openDialog("modal-create-batch");
+}
+
+function toggleAllBatchProjectCheckboxes(checked) {
+  document.querySelectorAll(".batch-proj-checkbox").forEach((cb) => {
+    cb.checked = checked;
+  });
+  updateBatchSelectedCount();
+}
+
+function updateBatchSelectedCount() {
+  const checkedCnt = document.querySelectorAll(".batch-proj-checkbox:checked").length;
+  const el = document.getElementById("batch-selected-proj-count");
+  if (el) el.textContent = String(checkedCnt);
+}
+
+function setNowForBatchModalTime() {
+  const gDateEl = document.getElementById("batch-gen-date");
+  const gTimeEl = document.getElementById("batch-gen-time");
+  if (gDateEl) gDateEl.value = getLocalIsoDate();
+  if (gTimeEl) gTimeEl.value = getLocalTimeHM();
+}
+
+async function handleCreateBatchSubmit(e, initialStatus = "draft") {
+  if (e && typeof e.preventDefault === "function") e.preventDefault();
+
+  const selectedIds = Array.from(document.querySelectorAll(".batch-proj-checkbox:checked")).map(
+    (cb) => cb.value
+  );
+  if (selectedIds.length === 0) {
+    showToast("Vui lòng tích chọn ít nhất 1 dự án để tạo đợt báo cáo hàng loạt!");
+    return;
+  }
+
+  const batchName =
+    document.getElementById("batch-name-input")?.value.trim() ||
+    `Báo cáo hàng loạt ${formatIsoToVNDate(getLocalIsoDate())}`;
+  const sDate = document.getElementById("batch-start-date")?.value || getLocalIsoDate();
+  const sTime = document.getElementById("batch-start-time")?.value || "00:00";
+  const eDate = document.getElementById("batch-end-date")?.value || getLocalIsoDate();
+  const eTime = document.getElementById("batch-end-time")?.value || "23:59";
+  const gDate = document.getElementById("batch-gen-date")?.value || getLocalIsoDate();
+  const gTime = document.getElementById("batch-gen-time")?.value || getLocalTimeHM();
+  const autoSuggest = document.getElementById("batch-auto-suggest-eval")?.checked !== false;
+  const syncLiveFirst = document.getElementById("batch-sync-live-first")?.checked === true;
+
+  const dateRangeLabel = formatDateTimeRangeLabel(sDate, sTime, eDate, eTime);
+  const cmpWin = computePreviousWindow(sDate, eDate, "prev_period");
+
+  closeDialog("modal-create-batch");
+  switchTab("batch");
+
+  const selectedProjects = selectedIds
+    .map((id) => (appState.projects || []).find((p) => p.id === id))
+    .filter(Boolean);
+
+  if (syncLiveFirst) {
+    showToast(`Đang quét dữ liệu mới nhất cho ${selectedProjects.length} dự án trước khi tạo danh sách...`);
+    for (const proj of selectedProjects) {
+      await syncSingleProjectData(proj, {
+        startDate: sDate,
+        startTime: sTime,
+        endDate: eDate,
+        endTime: eTime,
+        compareStartDate: cmpWin.cmpStart,
+        compareEndDate: cmpWin.cmpEnd
+      });
+    }
+  }
+
+  const now = new Date();
+  const createdAtStr = `${getLocalIsoDate(now)} ${now.toTimeString().slice(0, 8)}`;
+  const batchId = "batch_" + Date.now();
+
+  const items = selectedProjects.map((p, idx) => {
+    const acc = getAccountById(p.accountId);
+    const adGroupsCopy = JSON.parse(JSON.stringify(p.adGroups || []));
+    const dailyCopy = JSON.parse(JSON.stringify(p.dailyMetrics || []));
+    const totals = computeTotalsFromAdGroups(adGroupsCopy);
+
+    let evalObj = {
+      ketQua: p.evaluation?.ketQua || "",
+      danhGia: p.evaluation?.danhGia || "",
+      toiUu: p.evaluation?.toiUu || ""
+    };
+    if (autoSuggest && (!evalObj.ketQua && !evalObj.danhGia && !evalObj.toiUu)) {
+      evalObj = generateAutoEvaluationObj(adGroupsCopy, totals);
+    }
+
+    return {
+      itemId: `${batchId}_item_${idx + 1}`,
+      projectId: p.id,
+      projectName: p.name,
+      accountId: p.accountId,
+      accountName: acc ? acc.name : p.accountId,
+      reportTitle: p.reportTitle || `BÁO CÁO FACEBOOK ADS – ${p.name}`,
+      startDate: sDate,
+      startTime: sTime,
+      endDate: eDate,
+      endTime: eTime,
+      reportDate: gDate,
+      reportTime: gTime,
+      dateRange: dateRangeLabel,
+      vatNote: p.vatNote || "Chi phí quảng cáo chưa gồm VAT 10%.",
+      status: initialStatus, // 'draft' | 'pending_approval' | 'approved'
+      evaluation: evalObj,
+      totals: {
+        spend: totals.spend,
+        gmv: totals.gmv,
+        orders: totals.orders,
+        roas: totals.roas,
+        messages: totals.messages,
+        cpr: totals.cpr,
+        engagement: totals.engagement,
+        reach: totals.reach,
+        impressions: totals.impressions,
+        avgCpc: totals.avgCpc,
+        avgCpm: totals.avgCpm,
+        avgCtr: totals.avgCtr
+      },
+      adGroups: adGroupsCopy,
+      dailyMetrics: dailyCopy,
+      approvedAt: ""
+    };
+  });
+
+  const newBatch = {
+    id: batchId,
+    name: batchName,
+    createdAt: createdAtStr,
+    startDate: sDate,
+    startTime: sTime,
+    endDate: eDate,
+    endTime: eTime,
+    reportDate: gDate,
+    reportTime: gTime,
+    dateRange: dateRangeLabel,
+    status: initialStatus,
+    items,
+    exportedAt: ""
+  };
+
+  if (!Array.isArray(appState.batchReports)) appState.batchReports = [];
+  appState.batchReports.unshift(newBatch);
+  currentBatchId = batchId;
+  currentBatchItemFilter = "all";
+
+  appState.syncLogs.unshift({
+    time: createdAtStr,
+    type: "manual",
+    message: `[Báo cáo hàng loạt] Tạo đợt "${batchName}" gồm ${items.length} dự án (${initialStatus === "pending_approval" ? "Chờ duyệt" : "Danh sách Nháp"}).`
+  });
+
+  persistState();
+  renderAll();
+  showToast(
+    initialStatus === "pending_approval"
+      ? `Đã tạo đợt "${batchName}" (${items.length} dự án) ở trạng thái Chờ duyệt để Admin nhập nhận xét!`
+      : `Đã tạo danh sách Nháp gồm ${items.length} dự án! Hãy kiểm tra và chuyển sang Chờ duyệt.`
+  );
+}
+
+function selectBatchJob(batchId) {
+  currentBatchId = batchId;
+  currentBatchItemFilter = "all";
+  renderBatchReportsView();
+}
+
+function setBatchItemFilter(statusKey) {
+  currentBatchItemFilter = statusKey;
+  renderBatchReportsView();
+}
+
+function updateBatchItemField(itemId, field, value) {
+  const batch = getActiveBatch();
+  if (!batch) return;
+  const item = (batch.items || []).find((i) => i.itemId === itemId);
+  if (!item) return;
+  item[field] = value;
+  persistState();
+}
+
+function updateBatchItemEval(itemId, evalKey, value) {
+  const batch = getActiveBatch();
+  if (!batch) return;
+  const item = (batch.items || []).find((i) => i.itemId === itemId);
+  if (!item) return;
+  if (!item.evaluation) item.evaluation = { ketQua: "", danhGia: "", toiUu: "" };
+  item.evaluation[evalKey] = value;
+  // Also sync back to the live project so Admin's latest commentary is never lost
+  const liveProj = (appState.projects || []).find((p) => p.id === item.projectId);
+  if (liveProj) {
+    if (!liveProj.evaluation) liveProj.evaluation = { ketQua: "", danhGia: "", toiUu: "" };
+    liveProj.evaluation[evalKey] = value;
+  }
+  persistState();
+}
+
+function setBatchItemStatus(itemId, newStatus) {
+  const batch = getActiveBatch();
+  if (!batch) return;
+  const item = (batch.items || []).find((i) => i.itemId === itemId);
+  if (!item) return;
+
+  item.status = newStatus;
+  if (newStatus === "approved") {
+    const now = new Date();
+    item.approvedAt = `${getLocalIsoDate(now)} ${now.toTimeString().slice(0, 5)}`;
+  } else {
+    item.approvedAt = "";
+  }
+  recomputeBatchStatus(batch);
+  persistState();
+  renderAll();
+
+  const labelMap = {
+    draft: "Nháp",
+    pending_approval: "Chờ duyệt (Admin nhận xét)",
+    approved: "Đã duyệt OK"
+  };
+  showToast(`Dự án [${item.projectName}] → ${labelMap[newStatus] || newStatus}`);
+}
+
+function moveAllBatchItemsToPending() {
+  const batch = getActiveBatch();
+  if (!batch) return;
+  let changed = 0;
+  for (const item of batch.items || []) {
+    if (item.status === "draft") {
+      item.status = "pending_approval";
+      changed += 1;
+    }
+  }
+  recomputeBatchStatus(batch);
+  persistState();
+  renderAll();
+  showToast(
+    changed > 0
+      ? `Đã chuyển ${changed} dự án từ Nháp sang trạng thái Chờ duyệt để Admin nhập nhận xét!`
+      : "Tất cả dự án đã ở trạng thái Chờ duyệt hoặc Đã duyệt OK."
+  );
+}
+
+function autoGenerateSingleBatchItemEval(itemId) {
+  const batch = getActiveBatch();
+  if (!batch) return;
+  const item = (batch.items || []).find((i) => i.itemId === itemId);
+  if (!item) return;
+  const totals = computeTotalsFromAdGroups(item.adGroups || []);
+  item.evaluation = generateAutoEvaluationObj(item.adGroups || [], totals);
+  persistState();
+  renderBatchReportsView();
+  showToast(`Đã tự động gợi ý nhận xét cho dự án ${item.projectName}!`);
+}
+
+function autoGenerateAllBatchEvaluations() {
+  const batch = getActiveBatch();
+  if (!batch) return;
+  for (const item of batch.items || []) {
+    const totals = computeTotalsFromAdGroups(item.adGroups || []);
+    item.evaluation = generateAutoEvaluationObj(item.adGroups || [], totals);
+  }
+  persistState();
+  renderBatchReportsView();
+  showToast(`Đã tự động gợi ý nhận xét cho tất cả ${(batch.items || []).length} dự án!`);
+}
+
+function approveAllBatchItems() {
+  const batch = getActiveBatch();
+  if (!batch) return;
+  const now = new Date();
+  const approvedAt = `${getLocalIsoDate(now)} ${now.toTimeString().slice(0, 5)}`;
+  for (const item of batch.items || []) {
+    item.status = "approved";
+    item.approvedAt = approvedAt;
+  }
+  recomputeBatchStatus(batch);
+  persistState();
+  renderAll();
+  showToast(`✓ Đã duyệt OK toàn bộ ${(batch.items || []).length} dự án! Sẵn sàng bấm Xuất file ZIP.`);
+}
+
+function updateBatchExportOptions() {
+  // Options are read dynamically when previewing or exporting ZIP
+}
+
+function getBatchExportOptions() {
+  return {
+    showExtendedCols: document.getElementById("batch-opt-extended-cols")?.checked === true,
+    showPage2: document.getElementById("batch-opt-page2")?.checked !== false,
+    showPage3: document.getElementById("batch-opt-page3")?.checked !== false
+  };
+}
+
+function openBatchItemPreviewModal(itemId) {
+  const batch = getActiveBatch();
+  if (!batch) return;
+  const item = (batch.items || []).find((i) => i.itemId === itemId);
+  if (!item) return;
+
+  const titleEl = document.getElementById("batch-preview-modal-title");
+  if (titleEl) {
+    titleEl.textContent = `Bản xem trước PDF: ${item.projectName} (${item.dateRange})`;
+  }
+  const sheetEl = document.getElementById("batch-preview-a4-sheet");
+  if (sheetEl) {
+    sheetEl.innerHTML = buildReportA4SheetHtml(item, getBatchExportOptions());
+  }
+  const approveBtn = document.getElementById("batch-preview-approve-btn");
+  if (approveBtn) {
+    if (item.status === "approved") {
+      approveBtn.textContent = "✓ Đã duyệt OK";
+      approveBtn.onclick = () => closeDialog("modal-batch-preview");
+    } else {
+      approveBtn.textContent = "✓ Duyệt OK dự án này";
+      approveBtn.onclick = () => {
+        setBatchItemStatus(item.itemId, "approved");
+        closeDialog("modal-batch-preview");
+      };
+    }
+  }
+  openDialog("modal-batch-preview");
+}
+
+function deleteActiveBatch() {
+  const batch = getActiveBatch();
+  if (!batch) return;
+  appState.batchReports = (appState.batchReports || []).filter((b) => b.id !== batch.id);
+  currentBatchId = appState.batchReports.length > 0 ? appState.batchReports[0].id : "";
+  persistState();
+  renderAll();
+  showToast(`Đã xóa đợt báo cáo "${batch.name}".`);
+}
+
+async function exportActiveBatchZip() {
+  const batch = getActiveBatch();
+  if (!batch || !batch.items || batch.items.length === 0) {
+    showToast("Chưa có dự án nào trong đợt báo cáo để xuất ZIP!");
+    return;
+  }
+
+  const approvedItems = batch.items.filter((i) => i.status === "approved");
+  if (approvedItems.length === 0) {
+    showToast("Chưa có dự án nào ở trạng thái Đã duyệt OK! Hãy chuyển Chờ duyệt, nhập nhận xét và nhấn '✓ Duyệt OK' trước khi xuất ZIP.");
+    return;
+  }
+
+  const exportBtn = document.getElementById("btn-export-batch-zip");
+  const origBtnHtml = exportBtn ? exportBtn.innerHTML : "";
+  if (exportBtn) {
+    exportBtn.disabled = true;
+    exportBtn.innerHTML = `⏳ Đang tạo PDF & đóng gói ZIP (${approvedItems.length} dự án)...`;
+  }
+
+  const opts = getBatchExportOptions();
+  const payloadItems = approvedItems.map((item) => ({
+    projectId: item.projectId,
+    projectName: item.projectName,
+    accountId: item.accountId,
+    accountName: item.accountName,
+    reportTitle: item.reportTitle,
+    startDate: item.startDate,
+    endDate: item.endDate,
+    dateRange: item.dateRange,
+    reportDate: item.reportDate,
+    reportTime: item.reportTime,
+    status: item.status,
+    totals: item.totals,
+    evaluation: item.evaluation,
+    sheetHtml: buildReportA4SheetHtml(item, opts)
+  }));
+
+  try {
+    const res = await fetch("/api/export-batch-zip", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        batchName: batch.name,
+        items: payloadItems
+      })
+    });
+
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.error || `HTTP ${res.status}`);
+    }
+
+    const blob = await res.blob();
+    const headerFname = res.headers.get("X-Export-Filename");
+    const fallbackFname = `BAO_CAO_HANG_LOAT_${getLocalIsoDate().replace(/-/g, "")}.zip`;
+    const downloadName = headerFname || fallbackFname;
+
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = downloadName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+
+    const now = new Date();
+    const exportedAt = `${getLocalIsoDate(now)} ${now.toTimeString().slice(0, 8)}`;
+    batch.exportedAt = exportedAt;
+    if (approvedItems.length === batch.items.length) {
+      batch.status = "exported";
+    }
+
+    // Archive every exported project into printedReports (SQLite) as well
+    if (!Array.isArray(appState.printedReports)) appState.printedReports = [];
+    for (const item of approvedItems) {
+      appState.printedReports.unshift({
+        id: "rep_zip_" + Date.now() + "_" + Math.floor(Math.random() * 10000),
+        exportedAt,
+        projectId: item.projectId,
+        projectName: item.projectName,
+        reportTitle: item.reportTitle,
+        dateRange: item.dateRange,
+        vatNote: item.vatNote,
+        accountId: item.accountId,
+        accountName: item.accountName,
+        evaluation: JSON.parse(JSON.stringify(item.evaluation || {})),
+        totals: JSON.parse(JSON.stringify(item.totals || {})),
+        adGroups: JSON.parse(JSON.stringify(item.adGroups || [])),
+        dailyMetrics: JSON.parse(JSON.stringify(item.dailyMetrics || []))
+      });
+    }
+
+    appState.syncLogs.unshift({
+      time: exportedAt,
+      type: "manual",
+      message: `[Xuất ZIP thành công] Đợt "${batch.name}" — Đã đóng gói ${approvedItems.length} file PDF + bảng tổng hợp CSV vào file ${downloadName}.`
+    });
+
+    persistState();
+    renderAll();
+    showToast(`📦 Đã xuất thành công file ZIP "${downloadName}" gồm ${approvedItems.length} báo cáo PDF + 1 file CSV tổng hợp!`);
+  } catch (err) {
+    showToast(`Lỗi khi xuất file ZIP: ${err.message}`);
+  } finally {
+    if (exportBtn) {
+      exportBtn.disabled = false;
+      exportBtn.innerHTML = origBtnHtml;
+    }
+  }
+}
+
+function renderBatchReportsView() {
+  const batches = appState.batchReports || [];
+  const navPill = document.getElementById("nav-batch-pending-pill");
+  const pendingTotal = batches.reduce(
+    (sum, b) =>
+      sum + (b.items || []).filter((i) => i.status === "draft" || i.status === "pending_approval").length,
+    0
+  );
+  if (navPill) {
+    if (pendingTotal > 0) {
+      navPill.style.display = "inline-flex";
+      navPill.textContent = String(pendingTotal);
+    } else {
+      navPill.style.display = "none";
+    }
+  }
+
+  const emptyEl = document.getElementById("batch-empty-state");
+  const activeEl = document.getElementById("batch-active-container");
+  if (!emptyEl || !activeEl) return;
+
+  if (batches.length === 0) {
+    emptyEl.style.display = "block";
+    activeEl.style.display = "none";
+    return;
+  }
+
+  emptyEl.style.display = "none";
+  activeEl.style.display = "block";
+
+  const activeBatch = getActiveBatch();
+  if (!activeBatch) return;
+  currentBatchId = activeBatch.id;
+
+  const countBadge = document.getElementById("batch-total-count-badge");
+  if (countBadge) countBadge.textContent = `${batches.length} đợt báo cáo`;
+
+  // Render batch selector list
+  const selListEl = document.getElementById("batch-selector-list");
+  if (selListEl) {
+    selListEl.innerHTML = batches
+      .map((b) => {
+        const total = (b.items || []).length;
+        const okCnt = (b.items || []).filter((i) => i.status === "approved").length;
+        const meta = getBatchStatusMeta(b.status);
+        return `
+        <button type="button" class="batch-job-pill ${b.id === activeBatch.id ? "active" : ""}" onclick="selectBatchJob('${escapeHtml(b.id)}')">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px;">
+            <strong style="font-size: 13px; color: var(--color-ink-black);">${escapeHtml(b.name)}</strong>
+            <span class="batch-status-badge ${meta.cls}" style="font-size: 10.5px; padding: 2px 7px;">${okCnt}/${total} OK</span>
+          </div>
+          <div style="font-size: 11px; color: var(--color-warm-gray);">
+            Kỳ: ${escapeHtml(b.dateRange)} · Tạo: ${escapeHtml(b.createdAt)}
+          </div>
+        </button>
+      `;
+      })
+      .join("");
+  }
+
+  // Active batch stats
+  const items = activeBatch.items || [];
+  const draftCnt = items.filter((i) => i.status === "draft").length;
+  const pendingCnt = items.filter((i) => i.status === "pending_approval").length;
+  const approvedCnt = items.filter((i) => i.status === "approved").length;
+  const statusMeta = getBatchStatusMeta(activeBatch.status);
+
+  const titleEl = document.getElementById("active-batch-title");
+  if (titleEl) titleEl.textContent = activeBatch.name;
+
+  const badgeEl = document.getElementById("active-batch-status-badge");
+  if (badgeEl) {
+    badgeEl.className = `batch-status-badge ${statusMeta.cls}`;
+    badgeEl.textContent = statusMeta.label;
+  }
+
+  const metaEl = document.getElementById("active-batch-meta");
+  if (metaEl) {
+    metaEl.innerHTML = `Kỳ dữ liệu: <strong>${escapeHtml(activeBatch.dateRange)}</strong> · Thời điểm làm báo cáo: <strong>${escapeHtml(activeBatch.reportTime || "")} ${escapeHtml(formatIsoToVNDate(activeBatch.reportDate || ""))}</strong> · Tiến độ duyệt: <strong style="color: var(--color-positive-green);">${approvedCnt}/${items.length} dự án OK</strong>${activeBatch.exportedAt ? ` · Xuất ZIP lúc: <strong>${escapeHtml(activeBatch.exportedAt)}</strong>` : ""}`;
+  }
+
+  const exportBtn = document.getElementById("btn-export-batch-zip");
+  if (exportBtn) {
+    if (approvedCnt === items.length && items.length > 0) {
+      exportBtn.innerHTML = `📦 Xuất file ZIP tất cả ${approvedCnt} dự án (PDF)`;
+    } else if (approvedCnt > 0) {
+      exportBtn.innerHTML = `📦 Xuất file ZIP (${approvedCnt}/${items.length} dự án đã OK)`;
+    } else {
+      exportBtn.innerHTML = `📦 Xuất file ZIP (Cần duyệt OK trước)`;
+    }
+  }
+
+  // Render 4-step workflow stepper
+  const stepperEl = document.getElementById("batch-stepper-row");
+  if (stepperEl) {
+    const s1Done = items.length > 0;
+    const s2Done = draftCnt === 0 && items.length > 0;
+    const s3Done = approvedCnt === items.length && items.length > 0;
+    const s4Done = Boolean(activeBatch.exportedAt);
+
+    stepperEl.innerHTML = `
+      <div class="batch-step-box ${s1Done ? "done" : "active"}">
+        <div style="font-weight: 600; color: var(--color-ink-black);">1. Danh sách Nháp</div>
+        <div style="color: var(--color-warm-gray); margin-top: 2px;">${items.length} dự án (${draftCnt} đang ở Nháp)</div>
+      </div>
+      <div class="batch-step-box ${s2Done ? "done" : (pendingCnt > 0 ? "active" : "")}">
+        <div style="font-weight: 600; color: var(--color-ink-black);">2. Chuyển Chờ duyệt</div>
+        <div style="color: var(--color-warm-gray); margin-top: 2px;">${pendingCnt} dự án đang chờ Admin nhận xét</div>
+      </div>
+      <div class="batch-step-box ${s3Done ? "done" : (pendingCnt > 0 || approvedCnt > 0 ? "active" : "")}">
+        <div style="font-weight: 600; color: var(--color-ink-black);">3. Admin Nhận xét &amp; Duyệt OK</div>
+        <div style="color: var(--color-warm-gray); margin-top: 2px;">Đã duyệt OK: <strong>${approvedCnt}/${items.length}</strong> dự án</div>
+      </div>
+      <div class="batch-step-box ${s4Done ? "done" : (s3Done ? "active" : "")}">
+        <div style="font-weight: 600; color: var(--color-ink-black);">4. Xuất file ZIP</div>
+        <div style="color: var(--color-warm-gray); margin-top: 2px;">${s4Done ? `Đã xuất lúc ${escapeHtml(activeBatch.exportedAt)}` : (s3Done ? "Sẵn sàng đóng gói PDF + CSV" : "Duyệt OK để xuất ZIP")}</div>
+      </div>
+    `;
+  }
+
+  // Render filter pills
+  const filterPillsEl = document.getElementById("batch-item-filter-pills");
+  if (filterPillsEl) {
+    const filters = [
+      { key: "all", label: `Tất cả (${items.length})` },
+      { key: "draft", label: `📝 Nháp (${draftCnt})` },
+      { key: "pending_approval", label: `⏳ Chờ duyệt (${pendingCnt})` },
+      { key: "approved", label: `✅ Đã duyệt OK (${approvedCnt})` }
+    ];
+    filterPillsEl.innerHTML = filters
+      .map(
+        (f) => `
+      <button type="button" class="scope-pill ${currentBatchItemFilter === f.key ? "active" : ""}" onclick="setBatchItemFilter('${f.key}')">
+        ${f.label}
+      </button>
+    `
+      )
+      .join("");
+  }
+
+  // Render project cards in active batch
+  const itemsListEl = document.getElementById("batch-items-list");
+  if (itemsListEl) {
+    const visibleItems = items.filter((it) =>
+      currentBatchItemFilter === "all" ? true : it.status === currentBatchItemFilter
+    );
+
+    if (visibleItems.length === 0) {
+      itemsListEl.innerHTML = `
+        <div style="text-align: center; padding: 28px; color: var(--color-warm-gray); font-size: 13px; border: 1px dashed var(--color-stone-border); border-radius: 10px;">
+          Không có dự án nào trong bộ lọc trạng thái này.
+        </div>
+      `;
+      return;
+    }
+
+    itemsListEl.innerHTML = visibleItems
+      .map((item, idx) => {
+        const stMeta = getBatchStatusMeta(item.status);
+        const tot = item.totals || computeTotalsFromAdGroups(item.adGroups || []);
+        const ev = item.evaluation || { ketQua: "", danhGia: "", toiUu: "" };
+
+        let actionBtnsHtml = "";
+        if (item.status === "draft") {
+          actionBtnsHtml = `
+            <button type="button" class="btn-outline-cyan btn-sm" onclick="setBatchItemStatus('${escapeHtml(item.itemId)}', 'pending_approval')">
+              ⏳ Chuyển Chờ duyệt →
+            </button>
+            <button type="button" class="btn-ghost btn-sm" onclick="setBatchItemStatus('${escapeHtml(item.itemId)}', 'approved')">
+              ✓ Duyệt OK luôn
+            </button>
+          `;
+        } else if (item.status === "pending_approval") {
+          actionBtnsHtml = `
+            <button type="button" class="btn-ghost btn-sm" onclick="setBatchItemStatus('${escapeHtml(item.itemId)}', 'draft')">
+              ← Về Nháp
+            </button>
+            <button type="button" class="btn-primary" style="padding: 5px 12px; font-size: 12px;" onclick="setBatchItemStatus('${escapeHtml(item.itemId)}', 'approved')">
+              ✓ Duyệt OK dự án này
+            </button>
+          `;
+        } else {
+          actionBtnsHtml = `
+            <button type="button" class="btn-ghost btn-sm" onclick="setBatchItemStatus('${escapeHtml(item.itemId)}', 'pending_approval')">
+              ✎ Mở sửa lại
+            </button>
+          `;
+        }
+
+        return `
+        <div class="batch-item-card status-${escapeHtml(item.status)}">
+          <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+            <div>
+              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <span style="font-size: 12px; font-weight: 700; color: var(--color-warm-gray);">#${idx + 1}</span>
+                <strong style="font-size: 15px; color: var(--color-ink-black);">📁 ${escapeHtml(item.projectName)}</strong>
+                <span class="batch-status-badge ${stMeta.cls}">${stMeta.label}</span>
+                ${item.approvedAt ? `<span style="font-size: 11px; color: var(--color-positive-green);">Duyệt lúc ${escapeHtml(item.approvedAt)}</span>` : ""}
+              </div>
+              <div style="font-size: 12px; color: var(--color-warm-gray); margin-top: 4px;">
+                TK Ads: <strong>${escapeHtml(item.accountName)}</strong> (${escapeHtml(item.accountId)}) · Kỳ: <strong>${escapeHtml(item.dateRange)}</strong> · ${(item.adGroups || []).length} chiến dịch
+              </div>
+            </div>
+
+            <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+              <button type="button" class="btn-ghost btn-sm" onclick="openBatchItemPreviewModal('${escapeHtml(item.itemId)}')">
+                👁 Xem trước A4
+              </button>
+              <button type="button" class="btn-ghost btn-sm" onclick="autoGenerateSingleBatchItemEval('${escapeHtml(item.itemId)}')">
+                ✨ Gợi ý nhận xét
+              </button>
+              ${actionBtnsHtml}
+            </div>
+          </div>
+
+          <!-- Compact Metrics Bar -->
+          <div class="batch-metrics-strip">
+            <div>
+              <div style="font-size: 10.5px; color: var(--color-ash-gray);">CHI PHÍ</div>
+              <div style="font-size: 13.5px; font-weight: 600; color: var(--color-ink-black);">${fmtVN(tot.spend)}đ</div>
+            </div>
+            <div>
+              <div style="font-size: 10.5px; color: var(--color-ash-gray);">TIN NHẮN</div>
+              <div style="font-size: 13.5px; font-weight: 600; color: var(--color-positive-green);">${fmtVN(tot.messages)}</div>
+            </div>
+            <div>
+              <div style="font-size: 10.5px; color: var(--color-ash-gray);">CP/KQ</div>
+              <div style="font-size: 13.5px; font-weight: 600; color: var(--color-ink-black);">${tot.cpr > 0 ? `${fmtVN(tot.cpr)}đ` : "—"}</div>
+            </div>
+            <div>
+              <div style="font-size: 10.5px; color: var(--color-ash-gray);">GMV (ROAS)</div>
+              <div style="font-size: 13.5px; font-weight: 600; color: var(--color-ink-black);">${fmtVN(tot.gmv)}đ (${tot.roas || "0.00"}x)</div>
+            </div>
+            <div>
+              <div style="font-size: 10.5px; color: var(--color-ash-gray);">TƯƠNG TÁC</div>
+              <div style="font-size: 13.5px; font-weight: 600; color: var(--color-ink-black);">${fmtVN(tot.engagement)}</div>
+            </div>
+            <div>
+              <div style="font-size: 10.5px; color: var(--color-ash-gray);">TIẾP CẬN</div>
+              <div style="font-size: 13.5px; font-weight: 600; color: var(--color-ink-black);">${fmtVN(tot.reach)}</div>
+            </div>
+            <div>
+              <div style="font-size: 10.5px; color: var(--color-ash-gray);">CPC TB</div>
+              <div style="font-size: 13.5px; font-weight: 600; color: var(--color-ink-black);">${tot.avgCpc > 0 ? `${fmtVN(tot.avgCpc)}đ` : "—"}</div>
+            </div>
+          </div>
+
+          <!-- Inline Admin Title + Commentary Editor -->
+          <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 10px; margin-bottom: 10px;">
+            <div>
+              <label style="display: block; font-size: 11px; font-weight: 600; color: var(--color-warm-gray); margin-bottom: 3px;">Tiêu đề trang 1 PDF</label>
+              <input type="text" class="seline-input" style="padding: 6px 10px; font-size: 12.5px;" value="${escapeHtml(item.reportTitle || "")}" oninput="updateBatchItemField('${escapeHtml(item.itemId)}', 'reportTitle', this.value)" />
+            </div>
+            <div>
+              <label style="display: block; font-size: 11px; font-weight: 600; color: var(--color-warm-gray); margin-bottom: 3px;">Ghi chú VAT</label>
+              <input type="text" class="seline-input" style="padding: 6px 10px; font-size: 12.5px;" value="${escapeHtml(item.vatNote || "")}" oninput="updateBatchItemField('${escapeHtml(item.itemId)}', 'vatNote', this.value)" />
+            </div>
+          </div>
+
+          <div class="batch-eval-grid">
+            <div>
+              <label style="display: block; font-size: 11.5px; font-weight: 600; color: var(--color-ink-black); margin-bottom: 4px;">1. KẾT QUẢ (Admin nhập nhận xét)</label>
+              <textarea class="seline-textarea" style="min-height: 68px; font-size: 12.5px;" placeholder="Nhập tổng kết quả đạt được..." oninput="updateBatchItemEval('${escapeHtml(item.itemId)}', 'ketQua', this.value)">${escapeHtml(ev.ketQua || "")}</textarea>
+            </div>
+            <div>
+              <label style="display: block; font-size: 11.5px; font-weight: 600; color: var(--color-ink-black); margin-bottom: 4px;">2. ĐÁNH GIÁ (Admin nhập nhận xét)</label>
+              <textarea class="seline-textarea" style="min-height: 68px; font-size: 12.5px;" placeholder="Nhập đánh giá hiệu quả từng nhóm quảng cáo..." oninput="updateBatchItemEval('${escapeHtml(item.itemId)}', 'danhGia', this.value)">${escapeHtml(ev.danhGia || "")}</textarea>
+            </div>
+            <div>
+              <label style="display: block; font-size: 11.5px; font-weight: 600; color: var(--color-ink-black); margin-bottom: 4px;">3. THỰC HIỆN TỐI ƯU (Admin nhập kế hoạch)</label>
+              <textarea class="seline-textarea" style="min-height: 68px; font-size: 12.5px;" placeholder="Nhập hướng tối ưu tiếp theo..." oninput="updateBatchItemEval('${escapeHtml(item.itemId)}', 'toiUu', this.value)">${escapeHtml(ev.toiUu || "")}</textarea>
+            </div>
+          </div>
+        </div>
+      `;
+      })
+      .join("");
   }
 }
 

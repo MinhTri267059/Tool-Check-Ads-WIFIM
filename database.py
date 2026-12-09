@@ -69,6 +69,10 @@ def init_db():
                 date_preset TEXT DEFAULT 'last_7d',
                 start_date TEXT DEFAULT '2026-11-21',
                 end_date TEXT DEFAULT '2026-11-27',
+                start_time TEXT DEFAULT '00:00',
+                end_time TEXT DEFAULT '23:59',
+                report_date TEXT DEFAULT '',
+                report_time TEXT DEFAULT '',
                 compare_start_date TEXT DEFAULT '2026-11-14',
                 compare_end_date TEXT DEFAULT '2026-11-20',
                 date_range TEXT DEFAULT '21/11/2026 – 27/11/2026',
@@ -191,8 +195,39 @@ def init_db():
                 log_type TEXT DEFAULT 'manual',
                 message TEXT NOT NULL
             );
+
+            -- 10. Batch Reporting Workflow (Draft -> Pending Approval -> Approved -> ZIP Export)
+            CREATE TABLE IF NOT EXISTS batch_reports (
+                batch_id TEXT PRIMARY KEY,
+                batch_name TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                start_date TEXT DEFAULT '',
+                start_time TEXT DEFAULT '00:00',
+                end_date TEXT DEFAULT '',
+                end_time TEXT DEFAULT '23:59',
+                report_date TEXT DEFAULT '',
+                report_time TEXT DEFAULT '',
+                date_range TEXT NOT NULL,
+                status TEXT DEFAULT 'draft',
+                items_json TEXT NOT NULL,
+                exported_at TEXT DEFAULT ''
+            );
             """
         )
+
+        # Safe schema migration for existing SQLite databases (preserves all user data)
+        existing_proj_cols = {
+            row["name"] for row in conn.execute("PRAGMA table_info(projects)").fetchall()
+        }
+        migrations = [
+            ("start_time", "TEXT DEFAULT '00:00'"),
+            ("end_time", "TEXT DEFAULT '23:59'"),
+            ("report_date", "TEXT DEFAULT ''"),
+            ("report_time", "TEXT DEFAULT ''"),
+        ]
+        for col_name, col_def in migrations:
+            if col_name not in existing_proj_cols:
+                conn.execute(f"ALTER TABLE projects ADD COLUMN {col_name} {col_def}")
 
     # Automatically migrate existing ads_data.json if DB is empty and JSON exists
     migrate_legacy_json_if_needed()
@@ -224,6 +259,7 @@ def get_db_stats():
         snap_cnt = conn.execute("SELECT COUNT(*) FROM scan_snapshots").fetchone()[0]
         rep_cnt = conn.execute("SELECT COUNT(*) FROM printed_reports").fetchone()[0]
         log_cnt = conn.execute("SELECT COUNT(*) FROM sync_logs").fetchone()[0]
+        batch_cnt = conn.execute("SELECT COUNT(*) FROM batch_reports").fetchone()[0]
 
     size_kb = round(os.path.getsize(DB_PATH) / 1024, 1) if os.path.exists(DB_PATH) else 0
     return {
@@ -239,6 +275,7 @@ def get_db_stats():
             "campaign_daily_insights": daily_cnt,
             "scan_snapshots": snap_cnt,
             "printed_reports": rep_cnt,
+            "batch_reports": batch_cnt,
             "sync_logs": log_cnt
         }
     }
@@ -354,6 +391,10 @@ def load_full_state_from_db():
                 "datePreset": p["date_preset"],
                 "startDate": p["start_date"],
                 "endDate": p["end_date"],
+                "startTime": p["start_time"] if "start_time" in p.keys() and p["start_time"] else "00:00",
+                "endTime": p["end_time"] if "end_time" in p.keys() and p["end_time"] else "23:59",
+                "reportDate": p["report_date"] if "report_date" in p.keys() and p["report_date"] else "",
+                "reportTime": p["report_time"] if "report_time" in p.keys() and p["report_time"] else "",
                 "compareStartDate": p["compare_start_date"],
                 "compareEndDate": p["compare_end_date"],
                 "dateRange": p["date_range"],
@@ -411,6 +452,25 @@ def load_full_state_from_db():
         log_rows = conn.execute("SELECT * FROM sync_logs ORDER BY id DESC LIMIT 30").fetchall()
         logs = [{"time": l["log_time"], "type": l["log_type"], "message": l["message"]} for l in log_rows]
 
+        batch_rows = conn.execute("SELECT * FROM batch_reports ORDER BY created_at DESC LIMIT 30").fetchall()
+        batch_reports = []
+        for b in batch_rows:
+            batch_reports.append({
+                "id": b["batch_id"],
+                "name": b["batch_name"],
+                "createdAt": b["created_at"],
+                "startDate": b["start_date"],
+                "startTime": b["start_time"],
+                "endDate": b["end_date"],
+                "endTime": b["end_time"],
+                "reportDate": b["report_date"],
+                "reportTime": b["report_time"],
+                "dateRange": b["date_range"],
+                "status": b["status"],
+                "items": json.loads(b["items_json"] or "[]"),
+                "exportedAt": b["exported_at"] or ""
+            })
+
     return {
         "lastSync": settings.get("lastSync", "Chưa quét"),
         "datePreset": settings.get("datePreset", "last_30d"),
@@ -420,6 +480,7 @@ def load_full_state_from_db():
         "projects": projects,
         "scanSnapshots": snapshots,
         "printedReports": reports,
+        "batchReports": batch_reports,
         "syncLogs": logs,
         "dbStats": get_db_stats()
     }
@@ -538,11 +599,12 @@ def sync_full_state_to_db(state):
                 """
                 INSERT INTO projects (
                     project_id, name, report_title, account_id, date_preset,
-                    start_date, end_date, compare_start_date, compare_end_date,
+                    start_date, end_date, start_time, end_time, report_date, report_time,
+                    compare_start_date, compare_end_date,
                     date_range, vat_note, status, draft_status,
                     eval_ket_qua, eval_danh_gia, eval_toi_uu,
                     prev_metrics_json, last_updated, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(project_id) DO UPDATE SET
                     name = excluded.name,
                     report_title = excluded.report_title,
@@ -550,6 +612,10 @@ def sync_full_state_to_db(state):
                     date_preset = excluded.date_preset,
                     start_date = excluded.start_date,
                     end_date = excluded.end_date,
+                    start_time = excluded.start_time,
+                    end_time = excluded.end_time,
+                    report_date = excluded.report_date,
+                    report_time = excluded.report_time,
                     compare_start_date = excluded.compare_start_date,
                     compare_end_date = excluded.compare_end_date,
                     date_range = excluded.date_range,
@@ -570,6 +636,10 @@ def sync_full_state_to_db(state):
                     p.get("datePreset", "custom"),
                     p.get("startDate", "2026-11-21"),
                     p.get("endDate", "2026-11-27"),
+                    p.get("startTime", "00:00") or "00:00",
+                    p.get("endTime", "23:59") or "23:59",
+                    p.get("reportDate", "") or "",
+                    p.get("reportTime", "") or "",
                     p.get("compareStartDate", "2026-11-14"),
                     p.get("compareEndDate", "2026-11-20"),
                     p.get("dateRange", ""),
@@ -729,7 +799,45 @@ def sync_full_state_to_db(state):
                 )
             )
 
-        # 6. Sync Logs
+        # 6. Batch Reports
+        incoming_batches = state.get("batchReports") or []
+        incoming_batch_ids = [b["id"] for b in incoming_batches if b.get("id")]
+        if incoming_batch_ids:
+            placeholders = ",".join("?" for _ in incoming_batch_ids)
+            conn.execute(f"DELETE FROM batch_reports WHERE batch_id NOT IN ({placeholders})", incoming_batch_ids)
+        else:
+            conn.execute("DELETE FROM batch_reports")
+
+        for b in incoming_batches:
+            bid = b.get("id")
+            if not bid:
+                continue
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO batch_reports (
+                    batch_id, batch_name, created_at, start_date, start_time,
+                    end_date, end_time, report_date, report_time, date_range,
+                    status, items_json, exported_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    bid,
+                    b.get("name", "Đợt báo cáo hàng loạt"),
+                    b.get("createdAt", now_str),
+                    b.get("startDate", ""),
+                    b.get("startTime", "00:00"),
+                    b.get("endDate", ""),
+                    b.get("endTime", "23:59"),
+                    b.get("reportDate", ""),
+                    b.get("reportTime", ""),
+                    b.get("dateRange", ""),
+                    b.get("status", "draft"),
+                    json.dumps(b.get("items") or [], ensure_ascii=False),
+                    b.get("exportedAt", "")
+                )
+            )
+
+        # 7. Sync Logs
         conn.execute("DELETE FROM sync_logs")
         for l in reversed((state.get("syncLogs") or [])[:30]):
             conn.execute(
@@ -894,6 +1002,7 @@ def reset_all_db():
         conn.executescript(
             """
             DELETE FROM sync_logs;
+            DELETE FROM batch_reports;
             DELETE FROM printed_reports;
             DELETE FROM scan_snapshots;
             DELETE FROM campaign_daily_insights;

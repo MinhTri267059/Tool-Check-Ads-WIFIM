@@ -499,13 +499,260 @@ html, body {
   padding: 4px 10px;
 }
 
-.date-input-group input[type="date"] {
+.date-input-group input[type="date"],
+.date-input-group input[type="time"] {
   border: none;
   background: transparent;
   font-family: var(--font-inter);
   font-size: 12.5px;
   color: var(--color-ink-black);
   outline: none;
+}
+
+.scope-switcher-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  margin-bottom: 18px;
+  background-color: var(--color-stone-canvas);
+  border: 1px solid var(--color-stone-border);
+  border-radius: var(--radius-cards);
+}
+
+.scope-switcher-bar.compact {
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  border-radius: 10px;
+}
+
+.scope-pill {
+  border-radius: var(--radius-buttons);
+  padding: 6px 13px;
+  font-family: var(--font-inter);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  border: 1px solid var(--color-stone-border);
+  background-color: var(--color-pure-white);
+  color: var(--color-ink-black);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.15s ease;
+}
+
+.scope-pill:hover {
+  border-color: var(--color-cyan-edge);
+  color: var(--color-cyan-edge);
+}
+
+.scope-pill.active {
+  background-color: var(--color-soot);
+  border-color: var(--color-soot);
+  color: var(--color-pure-white);
+}
+
+.scope-pill-meta {
+  font-size: 11px;
+  opacity: 0.78;
+  font-weight: 400;
+}
+
+.project-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--color-sky-wash);
+  color: var(--color-cyan-edge);
+  border: 1px solid #bae6fd;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.project-chip-btn:hover {
+  background: #bae6fd;
+}
+
+.pdf-generated-meta {
+  text-align: center;
+  font-size: 11.5px;
+  color: #57534e;
+  margin-top: -10px;
+  margin-bottom: 16px;
+}
+
+/* ==========================================================================
+   Batch Reporting Workflow (Draft -> Pending Approval -> Approved -> ZIP)
+   ========================================================================== */
+
+.batch-checklist-box {
+  max-height: 220px;
+  overflow-y: auto;
+  border: 1px solid var(--color-stone-border);
+  border-radius: 8px;
+  background: var(--color-pure-white);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.batch-check-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--color-stone-border);
+  background: var(--color-stone-canvas);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.batch-check-row:hover {
+  border-color: var(--color-cyan-edge);
+  background: var(--color-pure-white);
+}
+
+.batch-job-pill {
+  border: 1px solid var(--color-stone-border);
+  background: var(--color-stone-canvas);
+  border-radius: 10px;
+  padding: 10px 14px;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  min-width: 240px;
+}
+
+.batch-job-pill:hover {
+  border-color: var(--color-cyan-edge);
+  background: var(--color-pure-white);
+}
+
+.batch-job-pill.active {
+  border-color: var(--color-soot);
+  background: var(--color-pure-white);
+  box-shadow: var(--shadow-md);
+}
+
+.batch-stepper-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+@media (max-width: 900px) {
+  .batch-stepper-row {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+.batch-step-box {
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--color-stone-border);
+  background: var(--color-stone-canvas);
+  font-size: 12px;
+}
+
+.batch-step-box.active {
+  border-color: var(--color-cyan-edge);
+  background: var(--color-sky-wash);
+}
+
+.batch-step-box.done {
+  border-color: var(--color-positive-green-border);
+  background: var(--color-positive-green-bg);
+}
+
+.batch-item-card {
+  border: 1.5px solid var(--color-stone-border);
+  border-radius: 12px;
+  background: var(--color-pure-white);
+  padding: 16px 18px;
+  transition: border-color 0.15s ease;
+}
+
+.batch-item-card.status-pending_approval {
+  border-color: #7dd3fc;
+  background: #fafdff;
+}
+
+.batch-item-card.status-approved {
+  border-color: var(--color-positive-green-border);
+  background: #fbfffd;
+}
+
+.batch-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.batch-status-badge.draft {
+  background: #f5f5f4;
+  color: #57534e;
+  border: 1px solid #d6d3d1;
+}
+
+.batch-status-badge.pending_approval {
+  background: #e0f2fe;
+  color: #0369a1;
+  border: 1px solid #7dd3fc;
+}
+
+.batch-status-badge.approved {
+  background: var(--color-positive-green-bg);
+  color: var(--color-positive-green);
+  border: 1px solid var(--color-positive-green-border);
+}
+
+.batch-status-badge.exported {
+  background: #dcfce7;
+  color: #15803d;
+  border: 1px solid #86efac;
+}
+
+.batch-metrics-strip {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 8px;
+  padding: 10px 12px;
+  margin: 12px 0;
+  border-radius: 8px;
+  background: var(--color-stone-canvas);
+  border: 1px solid var(--color-stone-border);
+}
+
+@media (max-width: 960px) {
+  .batch-metrics-strip {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+.batch-eval-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+@media (max-width: 960px) {
+  .batch-eval-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .pulse-dot {

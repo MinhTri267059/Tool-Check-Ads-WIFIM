@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=20261206_3" />
 </head>
 <body>
   <div class="page-container">
@@ -45,19 +45,28 @@
         <button type="button" class="nav-link" id="nav-btn-report" onclick="switchTab('report')">
           Bản xem trước &amp; Xuất PDF
         </button>
+        <button type="button" class="nav-link" id="nav-btn-batch" onclick="switchTab('batch')">
+          📦 Báo Cáo Hàng Loạt <span id="nav-batch-pending-pill" class="delta-pill positive" style="display: none; margin-left: 2px; font-size: 10.5px;">0</span>
+        </button>
         <button type="button" class="nav-link" id="nav-btn-archives" onclick="switchTab('archives')">
           Kho Lưu Trữ &amp; Database SQLite
         </button>
       </nav>
 
       <div class="nav-right" style="flex-wrap: wrap;">
-        <select id="global-project-select" class="seline-select" style="width: auto; min-width: 190px;" onchange="onSelectProject(this.value)" aria-label="Chọn dự án đang xem">
+        <select id="global-project-select" class="seline-select" style="width: auto; min-width: 210px;" onchange="onSelectMonitorScope(this.value)" aria-label="Chọn chế độ xem Tổng hoặc Dự án cụ thể">
           <option value="">-- Chưa có dự án --</option>
         </select>
+        <button type="button" class="btn-outline-cyan" onclick="openReportPickerModal()" title="Chọn dự án báo cáo, chọn giờ và ngày xuất PDF">
+          📄 Chọn dự án báo cáo
+        </button>
+        <button type="button" class="btn-outline-cyan" onclick="openCreateBatchModal()" title="Chọn nhiều dự án, tạo danh sách nháp, duyệt nhận xét và xuất file ZIP">
+          📦 Báo cáo hàng loạt
+        </button>
         <button type="button" class="btn-ghost" onclick="openAddAccountModal()">
           + Thêm tài khoản Ads
         </button>
-        <button type="button" class="btn-outline-cyan" onclick="openAddProjectModal()">
+        <button type="button" class="btn-ghost" onclick="openAddProjectModal()">
           + Tạo dự án mới
         </button>
         <button type="button" class="btn-ghost btn-sm" onclick="openLoginGuideModal()" title="Xem hướng dẫn lấy Cookie &amp; Đăng nhập">
@@ -120,12 +129,14 @@
           <option value="custom">Tùy chỉnh ngày (Từ – Đến)</option>
         </select>
 
-        <!-- Custom Start & End Date Inputs -->
+        <!-- Custom Start & End Date + Time Inputs -->
         <div class="date-input-group">
           <span style="font-size: 11px; color: var(--color-warm-gray);">Từ:</span>
           <input type="date" id="fb-start-date" value="2026-11-21" onchange="onCustomDateInput()" />
+          <input type="time" id="fb-start-time" value="00:00" onchange="onCustomDateInput()" title="Giờ bắt đầu" />
           <span style="font-size: 11px; color: var(--color-warm-gray);">Đến:</span>
           <input type="date" id="fb-end-date" value="2026-11-27" onchange="onCustomDateInput()" />
+          <input type="time" id="fb-end-time" value="23:59" onchange="onCustomDateInput()" title="Giờ kết thúc" />
         </div>
 
         <!-- Comparison Period Picker -->
@@ -208,7 +219,13 @@
               <span class="status-tag active" id="monitor-linked-account-badge">
                 Chưa nối tài khoản Ads
               </span>
-              <button type="button" class="btn-ghost btn-sm" onclick="openLinkProjectModal()">
+              <button type="button" class="btn-outline-cyan btn-sm" onclick="openReportPickerModal()">
+                📄 Chọn dự án báo cáo (Giờ &amp; Ngày)
+              </button>
+              <button type="button" class="btn-outline-cyan btn-sm" onclick="openCreateBatchModal()">
+                📦 Báo cáo hàng loạt (ZIP)
+              </button>
+              <button type="button" class="btn-ghost btn-sm" id="btn-change-linked-account" onclick="openLinkProjectModal()">
                 Đổi tài khoản Ads nối
               </button>
               <button type="button" class="btn-ghost btn-sm" onclick="openAddProjectModal()">
@@ -218,6 +235,11 @@
                 Bản nháp: Mới
               </span>
             </div>
+          </div>
+
+          <!-- VIEW SCOPE SWITCHER: XEM TỔNG (TẤT CẢ DỰ ÁN) HOẶC TỪNG DỰ ÁN CỤ THỂ -->
+          <div class="scope-switcher-bar" id="monitor-scope-bar">
+            <!-- Populated dynamically by app.js -->
           </div>
 
           <!-- ==============================================================
@@ -232,7 +254,7 @@
             <div class="flat-card radar-card-positive" style="box-shadow: none;">
               <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; gap: 8px; flex-wrap: wrap;">
                 <div>
-                  <div class="caption-text" style="color: var(--color-positive-green); font-weight: 700;">
+                  <div class="caption-text" id="radar-positive-caption" style="color: var(--color-positive-green); font-weight: 700;">
                     BẢNG ĐIỆN TỬ TOÀN HỆ THỐNG (GOM TẤT CẢ TÀI KHOẢN &amp; DỰ ÁN) · MÃ TĂNG TRƯỞNG XANH
                   </div>
                   <h3 style="font-size: 15px; font-weight: 600; color: var(--color-positive-green); margin-top: 2px;">
@@ -263,7 +285,7 @@
             <div class="flat-card radar-card-negative" style="box-shadow: none;">
               <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; gap: 8px; flex-wrap: wrap;">
                 <div>
-                  <div class="caption-text" style="color: var(--color-negative-red); font-weight: 700;">
+                  <div class="caption-text" id="radar-negative-caption" style="color: var(--color-negative-red); font-weight: 700;">
                     BẢNG ĐIỆN TỬ TOÀN HỆ THỐNG (GOM TẤT CẢ TÀI KHOẢN &amp; DỰ ÁN) · MÃ CẢNH BÁO ĐỎ
                   </div>
                   <h3 style="font-size: 15px; font-weight: 600; color: var(--color-negative-red); margin-top: 2px;">
@@ -291,10 +313,10 @@
             </div>
           </div>
 
-          <!-- 6 Core Metrics of Current Selected Project -->
+          <!-- 6 Core Metrics of Current Scope (All Projects Total or Specific Project) -->
           <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; flex-wrap: wrap; gap: 8px;">
-            <div class="caption-text" style="color: var(--color-ink-black); font-weight: 600;">
-              CHỈ SỐ TỔNG HỢP CỦA DỰ ÁN ĐANG CHỌN &amp; BÁO CÁO BIỂU ĐỒ TRỰC QUAN
+            <div class="caption-text" id="monitor-kpi-section-label" style="color: var(--color-ink-black); font-weight: 600;">
+              CHỈ SỐ TỔNG HỢP &amp; BÁO CÁO BIỂU ĐỒ TRỰC QUAN
             </div>
             <button type="button" class="btn-outline-cyan btn-sm" onclick="scrollToChartsSection()">
               📊 Xem Báo cáo Biểu đồ ngay bên dưới ↓
@@ -333,18 +355,55 @@
             </div>
           </div>
 
+          <!-- ALL-PROJECTS SUMMARY BREAKDOWN CARD (Shown in Xem Tổng mode) -->
+          <div class="flat-card" id="all-projects-summary-card" style="box-shadow: none; margin-bottom: 20px; display: none;">
+            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; flex-wrap: wrap; gap: 8px;">
+              <div>
+                <div class="caption-text" style="color: var(--color-cyan-edge); font-weight: 700;">TỔNG HỢP TỪNG DỰ ÁN TRONG HỆ THỐNG</div>
+                <h3 style="font-size: 15px; font-weight: 600; color: var(--color-ink-black); margin-top: 2px;">
+                  So sánh nhanh chỉ số từng Dự án (Nhấn vào dự án để lọc riêng bảng dữ liệu)
+                </h3>
+              </div>
+              <span class="status-tag active" id="all-projects-summary-badge">0 dự án</span>
+            </div>
+            <div class="table-wrapper rounded-all">
+              <table class="seline-table">
+                <thead>
+                  <tr>
+                    <th>Dự án</th>
+                    <th>Tài khoản Ads nối</th>
+                    <th class="text-right">Số chiến dịch</th>
+                    <th class="text-right">Tin nhắn</th>
+                    <th class="text-right">GMV (ROAS)</th>
+                    <th class="text-right">Tương tác</th>
+                    <th class="text-right">Tiếp cận</th>
+                    <th class="text-right">CPC TB</th>
+                    <th class="text-right">Chi tiêu</th>
+                    <th class="text-right">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody id="all-projects-summary-tbody">
+                  <!-- Populated dynamically by app.js -->
+                </tbody>
+              </table>
+            </div>
+          </div>
+
           <!-- Detailed Campaign & Ad Group Table Controls -->
           <div style="display: flex; align-items: flex-end; justify-content: space-between; margin-bottom: 12px; flex-wrap: wrap; gap: 12px;">
             <div>
-              <h3 style="font-size: 15px; font-weight: 500; color: var(--color-ink-black);">
-                Bảng chi tiết Chiến dịch &amp; Nhóm quảng cáo (Dữ liệu đồng bộ nguyên bản — Chỉ đọc / Không chỉnh sửa tay)
+              <h3 style="font-size: 15px; font-weight: 600; color: var(--color-ink-black);" id="general-table-heading">
+                Bảng dữ liệu chung Chiến dịch &amp; Nhóm quảng cáo (Chỉ đọc / Không chỉnh sửa tay)
               </h3>
               <p style="font-size: 12px; color: var(--color-warm-gray);">
-                Các chỉ số (GMV, CPC, Tiếp cận, Tương tác, Tin nhắn, Chi phí...) được khóa cố định theo đúng bản quét từ Tài khoản Ads để đảm bảo tính minh bạch. Mỗi lần quét tự động lưu vào <strong>Kho Lưu Trữ</strong>.
+                Chuyển nhanh giữa <strong>Xem Tổng (Tất cả dự án)</strong> và <strong>Từng dự án cụ thể</strong> ngay bên dưới. Các chỉ số được khóa cố định theo đúng bản quét từ Tài khoản Ads.
               </p>
             </div>
             <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-              <input type="search" id="table-search-input" class="seline-input" style="width: 220px;" placeholder="Tìm tên chiến dịch, nhóm QC..." oninput="renderMonitorDashboard()" />
+              <select id="table-project-scope-select" class="seline-select" style="width: auto; min-width: 195px; font-weight: 500;" onchange="onSelectMonitorScope(this.value)" title="Lọc bảng dữ liệu theo Tổng tất cả dự án hoặc từng dự án cụ thể">
+                <option value="__ALL__">📊 Xem Tổng (Tất cả dự án)</option>
+              </select>
+              <input type="search" id="table-search-input" class="seline-input" style="width: 210px;" placeholder="Tìm dự án, chiến dịch, nhóm QC..." oninput="renderMonitorDashboard()" />
               <select id="table-status-filter" class="seline-select" style="width: auto;" onchange="renderMonitorDashboard()">
                 <option value="all">Tất cả trạng thái</option>
                 <option value="active">Đang hoạt động</option>
@@ -352,7 +411,7 @@
                 <option value="completed">Đã hoàn tất</option>
                 <option value="review">Đang xét duyệt</option>
               </select>
-              <label class="btn-outline-cyan btn-sm" style="cursor: pointer;" title="Tải file CSV xuất từ Meta Ads Manager lên hệ thống">
+              <label class="btn-outline-cyan btn-sm" id="btn-import-csv-label" style="cursor: pointer;" title="Tải file CSV xuất từ Meta Ads Manager lên hệ thống">
                 <span>📥 Tải file CSV từ Ads Manager</span>
                 <input type="file" accept=".csv,.txt,.json" style="display: none;" onchange="handleImportAdsCSV(event)" />
               </label>
@@ -360,6 +419,11 @@
                 Xem Lịch sử Bản quét (<span id="snapshot-count-badge">0</span>)
               </button>
             </div>
+          </div>
+
+          <!-- Quick Scope Pill Bar directly above the General Table -->
+          <div class="scope-switcher-bar compact" id="general-table-scope-bar">
+            <!-- Populated dynamically by app.js -->
           </div>
 
           <!-- Column Customizer Strip (Like FB Ads "Cột: Hiệu quả và lượt nhấp") -->
@@ -603,6 +667,9 @@
           </p>
         </div>
         <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <button type="button" class="btn-ghost" onclick="openReportPickerModal()">
+            📅 Chọn dự án, Giờ &amp; Ngày báo cáo
+          </button>
           <button type="button" class="btn-ghost" onclick="saveDraftOnly()">
             Lưu &amp; Cập nhật lại bản nháp
           </button>
@@ -623,15 +690,66 @@
             <span class="status-tag active" id="draft-status-pill">Bản nháp</span>
           </div>
 
+          <!-- Chọn Dự án Báo cáo trực tiếp trong Studio -->
+          <div class="form-group">
+            <label class="form-label" for="edit-report-project-select">
+              <span>Dự án đang lập báo cáo *</span>
+              <button type="button" class="btn-ghost btn-sm" style="height: 22px; padding: 0 8px; font-size: 11px;" onclick="openReportPickerModal()">Mở bộ chọn nhanh</button>
+            </label>
+            <select id="edit-report-project-select" class="seline-select" onchange="onSelectReportProject(this.value)">
+              <!-- Populated by JS -->
+            </select>
+          </div>
+
           <div class="form-group">
             <label class="form-label" for="edit-report-title">Tiêu đề báo cáo (Trang 1)</label>
             <input type="text" id="edit-report-title" class="seline-input" placeholder="VD: BÁO CÁO FACEBOOK ADS – MASTER PANDA" oninput="liveUpdatePreviewFromEditor()" />
           </div>
 
+          <!-- Chọn Ngày & Giờ của kỳ báo cáo -->
+          <div style="background: var(--color-stone-canvas); border: 1px solid var(--color-stone-border); border-radius: 8px; padding: 10px 12px; margin-bottom: 14px;">
+            <div style="font-size: 11.5px; font-weight: 600; color: var(--color-ink-black); margin-bottom: 8px;">
+              🕒 Chọn Ngày &amp; Giờ cho Báo cáo
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px;">
+              <div>
+                <label style="display: block; font-size: 11px; color: var(--color-warm-gray); margin-bottom: 3px;" for="edit-start-date">Từ ngày</label>
+                <input type="date" id="edit-start-date" class="seline-input" style="padding: 5px 8px; font-size: 12px;" onchange="onReportDateTimeChange()" />
+              </div>
+              <div>
+                <label style="display: block; font-size: 11px; color: var(--color-warm-gray); margin-bottom: 3px;" for="edit-start-time">Từ giờ</label>
+                <input type="time" id="edit-start-time" class="seline-input" style="padding: 5px 8px; font-size: 12px;" value="00:00" onchange="onReportDateTimeChange()" />
+              </div>
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px;">
+              <div>
+                <label style="display: block; font-size: 11px; color: var(--color-warm-gray); margin-bottom: 3px;" for="edit-end-date">Đến ngày</label>
+                <input type="date" id="edit-end-date" class="seline-input" style="padding: 5px 8px; font-size: 12px;" onchange="onReportDateTimeChange()" />
+              </div>
+              <div>
+                <label style="display: block; font-size: 11px; color: var(--color-warm-gray); margin-bottom: 3px;" for="edit-end-time">Đến giờ</label>
+                <input type="time" id="edit-end-time" class="seline-input" style="padding: 5px 8px; font-size: 12px;" value="23:59" onchange="onReportDateTimeChange()" />
+              </div>
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding-top: 8px; border-top: 1px dashed var(--color-stone-border);">
+              <div>
+                <label style="display: block; font-size: 11px; color: var(--color-warm-gray); margin-bottom: 3px;" for="edit-report-gen-date">Ngày lập báo cáo</label>
+                <input type="date" id="edit-report-gen-date" class="seline-input" style="padding: 5px 8px; font-size: 12px;" onchange="liveUpdatePreviewFromEditor()" />
+              </div>
+              <div>
+                <label style="display: flex; justify-content: space-between; font-size: 11px; color: var(--color-warm-gray); margin-bottom: 3px;" for="edit-report-gen-time">
+                  <span>Giờ lập báo cáo</span>
+                  <a href="#" onclick="setNowForEditorReportTime(); return false;" style="color: var(--color-cyan-edge); text-decoration: none; font-weight: 500;">Hiện tại</a>
+                </label>
+                <input type="time" id="edit-report-gen-time" class="seline-input" style="padding: 5px 8px; font-size: 12px;" onchange="liveUpdatePreviewFromEditor()" />
+              </div>
+            </div>
+          </div>
+
           <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
             <div class="form-group">
-              <label class="form-label" for="edit-report-dates">Kỳ báo cáo (Mốc thời gian)</label>
-              <input type="text" id="edit-report-dates" class="seline-input" placeholder="23/11/2026 – 26/11/2026" oninput="liveUpdatePreviewFromEditor()" />
+              <label class="form-label" for="edit-report-dates">Hiển thị Kỳ báo cáo trên PDF</label>
+              <input type="text" id="edit-report-dates" class="seline-input" placeholder="23/11/2026 00:00 – 26/11/2026 23:59" oninput="liveUpdatePreviewFromEditor()" />
             </div>
             <div class="form-group">
               <label class="form-label" for="edit-linked-account">Tài khoản Ads nối *</label>
@@ -728,7 +846,118 @@
     </section>
 
     <!-- ====================================================================
-         VIEW 4: KHO LƯU TRỮ & QUẢN TRỊ CƠ SỞ DỮ LIỆU QUAN HỆ SQLITE (ads_monitor.db)
+         VIEW 4: BÁO CÁO HÀNG LOẠT ĐA DỰ ÁN (NHÁP -> CHỜ DUYỆT -> ADMIN NHẬN XÉT -> XUẤT ZIP)
+         ==================================================================== -->
+    <section id="view-batch" class="no-print" style="display: none;">
+      <div class="section-header-row">
+        <div>
+          <h2 class="section-heading">
+            Báo cáo hàng loạt đa dự án &amp; <span class="highlight-span">duyệt xuất file ZIP</span>
+          </h2>
+          <p style="margin-top: 6px; color: var(--color-warm-gray);">
+            Quy trình 4 bước: <strong>1. Chọn danh sách dự án &amp; ngày giờ</strong> → <strong>2. Tạo danh sách bản nháp</strong> → <strong>3. Chuyển Chờ duyệt để Admin nhập nhận xét &amp; duyệt OK</strong> → <strong>4. Xuất file ZIP gồm PDF của toàn bộ dự án</strong>.
+          </p>
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <button type="button" class="btn-primary" onclick="openCreateBatchModal()">
+            + Tạo đợt báo cáo hàng loạt mới
+          </button>
+        </div>
+      </div>
+
+      <!-- Empty state when no batch has been created yet -->
+      <div id="batch-empty-state" class="flat-card" style="text-align: center; padding: 48px 24px; margin-bottom: 24px;">
+        <div class="caption-text">QUY TRÌNH BÁO CÁO HÀNG LOẠT · LƯU TRỮ TRONG SQLITE</div>
+        <h3 class="subheading" style="margin-top: 8px;">Chưa có đợt báo cáo hàng loạt nào</h3>
+        <p style="max-width: 600px; margin: 10px auto 22px; color: var(--color-warm-gray); font-size: 13.5px;">
+          Nhấn nút bên dưới để chọn nhiều dự án cùng lúc (VD: <em>TEST IZI HOME, CHÂU PHẠM, LEA...</em>), chọn khoảng ngày &amp; giờ báo cáo, tạo thành danh sách bản nháp, chuyển sang trạng thái <strong>Chờ duyệt</strong> để Admin nhập nhận xét rồi xuất trọn bộ ra 1 file <strong>.ZIP</strong>.
+        </p>
+        <button type="button" class="btn-outline-cyan" onclick="openCreateBatchModal()">
+          📦 Bắt đầu tạo đợt báo cáo hàng loạt
+        </button>
+      </div>
+
+      <!-- Batch History Strip + Active Batch Workspace -->
+      <div id="batch-active-container" style="display: none;">
+        <!-- List of Batch Jobs -->
+        <div class="flat-card" style="margin-bottom: 18px; padding: 16px 18px;">
+          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; flex-wrap: wrap; gap: 8px;">
+            <div class="caption-text">DANH SÁCH CÁC ĐỢT BÁO CÁO HÀNG LOẠT ĐÃ TẠO</div>
+            <span class="status-tag" id="batch-total-count-badge">0 đợt báo cáo</span>
+          </div>
+          <div id="batch-selector-list" style="display: flex; gap: 10px; flex-wrap: wrap;">
+            <!-- Populated by app.js -->
+          </div>
+        </div>
+
+        <!-- Active Batch Workspace -->
+        <div class="flat-card" id="batch-workspace-card">
+          <!-- Batch Header + 4-Step Workflow Status -->
+          <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding-bottom: 16px; border-bottom: 1px solid var(--color-stone-border); margin-bottom: 16px;">
+            <div>
+              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <span class="caption-text">ĐỢT BÁO CÁO ĐANG XỬ LÝ</span>
+                <span class="status-tag" id="active-batch-status-badge">📝 Nháp</span>
+              </div>
+              <h3 class="subheading" id="active-batch-title" style="margin-top: 4px; font-weight: 600;">—</h3>
+              <div id="active-batch-meta" style="font-size: 12.5px; color: var(--color-warm-gray); margin-top: 4px;">—</div>
+            </div>
+
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+              <button type="button" class="btn-ghost btn-sm" onclick="moveAllBatchItemsToPending()">
+                ⏳ Chuyển tất cả sang Chờ duyệt
+              </button>
+              <button type="button" class="btn-ghost btn-sm" onclick="autoGenerateAllBatchEvaluations()">
+                ✨ Tự động gợi ý nhận xét tất cả
+              </button>
+              <button type="button" class="btn-ghost btn-sm" onclick="approveAllBatchItems()">
+                ✓ Duyệt OK tất cả
+              </button>
+              <button type="button" class="btn-primary" id="btn-export-batch-zip" onclick="exportActiveBatchZip()">
+                📦 Xuất file ZIP (PDF các dự án)
+              </button>
+              <button type="button" class="btn-ghost btn-sm" onclick="deleteActiveBatch()" title="Xóa đợt báo cáo này">
+                Xóa đợt
+              </button>
+            </div>
+          </div>
+
+          <!-- 4-Stage Stepper + Progress Bar -->
+          <div class="batch-stepper-row" id="batch-stepper-row">
+            <!-- Populated dynamically by app.js -->
+          </div>
+
+          <!-- Filter Pills & PDF Export Options -->
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 14px; background: var(--color-stone-canvas); border: 1px solid var(--color-stone-border); border-radius: 10px; margin-bottom: 18px;">
+            <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;" id="batch-item-filter-pills">
+              <!-- Populated by app.js -->
+            </div>
+            <div style="display: flex; align-items: center; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--color-ink-black);">
+              <label style="display: inline-flex; align-items: center; gap: 5px; cursor: pointer;">
+                <input type="checkbox" id="batch-opt-extended-cols" onchange="updateBatchExportOptions()" />
+                <span>Thêm cột Chiến dịch/CPC/GMV</span>
+              </label>
+              <label style="display: inline-flex; align-items: center; gap: 5px; cursor: pointer;">
+                <input type="checkbox" id="batch-opt-page2" checked onchange="updateBatchExportOptions()" />
+                <span>Kèm Trang 2 Meta Ads</span>
+              </label>
+              <label style="display: inline-flex; align-items: center; gap: 5px; cursor: pointer;">
+                <input type="checkbox" id="batch-opt-page3" checked onchange="updateBatchExportOptions()" />
+                <span>Kèm Trang 3 Số liệu ngày</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Project Items List (Inline Admin Commenting & Approval) -->
+          <div id="batch-items-list" style="display: flex; flex-direction: column; gap: 14px;">
+            <!-- Populated dynamically by app.js -->
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ====================================================================
+         VIEW 5: KHO LƯU TRỮ & QUẢN TRỊ CƠ SỞ DỮ LIỆU QUAN HỆ SQLITE (ads_monitor.db)
          ==================================================================== -->
     <section id="view-archives" class="no-print" style="display: none;">
       <div class="section-header-row">
@@ -1293,9 +1522,224 @@
     </form>
   </dialog>
 
+  <!-- ======================================================================
+       MODAL 9: CHỌN DỰ ÁN BÁO CÁO, CHỌN GIỜ VÀ NGÀY
+       ====================================================================== -->
+  <dialog id="modal-select-report" class="seline-dialog">
+    <div class="dialog-header">
+      <div>
+        <div class="caption-text">THIẾT LẬP NHANH BÁO CÁO PDF</div>
+        <h3 class="subheading" style="margin-top: 2px;">Chọn Dự án Báo cáo, Giờ &amp; Ngày</h3>
+      </div>
+      <button type="button" class="btn-ghost btn-sm" onclick="closeDialog('modal-select-report')">Đóng</button>
+    </div>
+
+    <div id="report-picker-empty-warning" style="display: none; padding: 14px; background: var(--color-stone-canvas); border: 1px solid var(--color-stone-border); border-radius: 8px; margin-bottom: 14px; font-size: 13px;">
+      Chưa có dự án nào trong hệ thống. Hãy nhấn <strong>+ Tạo dự án mới</strong> trước khi lập báo cáo.
+    </div>
+
+    <form id="form-select-report" onsubmit="handleApplyReportPicker(event, false)">
+      <div class="form-group">
+        <label class="form-label" for="report-picker-project">
+          <span>1. Chọn Dự án cần xuất báo cáo *</span>
+        </label>
+        <select id="report-picker-project" class="seline-select" onchange="onChangeReportPickerProject(this.value)" required>
+          <!-- Populated dynamically -->
+        </select>
+      </div>
+
+      <div style="background: var(--color-stone-canvas); border: 1px solid var(--color-stone-border); border-radius: 8px; padding: 12px 14px; margin-bottom: 14px;">
+        <div style="font-size: 12px; font-weight: 600; color: var(--color-ink-black); margin-bottom: 10px;">
+          2. Chọn Khoảng Ngày &amp; Giờ thống kê dữ liệu
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px;">
+          <div class="form-group" style="margin-bottom: 0;">
+            <label class="form-label" for="report-picker-start-date">Từ ngày *</label>
+            <input type="date" id="report-picker-start-date" class="seline-input" required />
+          </div>
+          <div class="form-group" style="margin-bottom: 0;">
+            <label class="form-label" for="report-picker-start-time">Từ giờ *</label>
+            <input type="time" id="report-picker-start-time" class="seline-input" value="00:00" required />
+          </div>
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+          <div class="form-group" style="margin-bottom: 0;">
+            <label class="form-label" for="report-picker-end-date">Đến ngày *</label>
+            <input type="date" id="report-picker-end-date" class="seline-input" required />
+          </div>
+          <div class="form-group" style="margin-bottom: 0;">
+            <label class="form-label" for="report-picker-end-time">Đến giờ *</label>
+            <input type="time" id="report-picker-end-time" class="seline-input" value="23:59" required />
+          </div>
+        </div>
+      </div>
+
+      <div style="background: var(--color-stone-canvas); border: 1px solid var(--color-stone-border); border-radius: 8px; padding: 12px 14px; margin-bottom: 14px;">
+        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px;">
+          <span style="font-size: 12px; font-weight: 600; color: var(--color-ink-black);">
+            3. Chọn Ngày &amp; Giờ lập / xuất báo cáo (In trên đầu trang PDF)
+          </span>
+          <button type="button" class="btn-ghost btn-sm" onclick="setNowForPickerReportTime()">
+            🕒 Lấy giờ hiện tại
+          </button>
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+          <div class="form-group" style="margin-bottom: 0;">
+            <label class="form-label" for="report-picker-gen-date">Ngày lập báo cáo</label>
+            <input type="date" id="report-picker-gen-date" class="seline-input" />
+          </div>
+          <div class="form-group" style="margin-bottom: 0;">
+            <label class="form-label" for="report-picker-gen-time">Giờ lập báo cáo</label>
+            <input type="time" id="report-picker-gen-time" class="seline-input" />
+          </div>
+        </div>
+      </div>
+
+      <div class="dialog-footer" style="justify-content: space-between; flex-wrap: wrap;">
+        <button type="button" class="btn-ghost" onclick="closeDialog('modal-select-report')">Hủy</button>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <button type="submit" class="btn-ghost">
+            Mở Bản xem trước PDF →
+          </button>
+          <button type="button" class="btn-outline-cyan" onclick="handleApplyReportPicker(event, true)">
+            ↻ Quét dữ liệu mới &amp; Mở Báo cáo
+          </button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ======================================================================
+       MODAL 10: TẠO ĐỢT BÁO CÁO HÀNG LOẠT (CHỌN DANH SÁCH DỰ ÁN + NGÀY & GIỜ)
+       ====================================================================== -->
+  <dialog id="modal-create-batch" class="seline-dialog" style="max-width: 680px;">
+    <div class="dialog-header">
+      <div>
+        <div class="caption-text">BÁO CÁO HÀNG LOẠT ĐA DỰ ÁN</div>
+        <h3 class="subheading" style="margin-top: 2px;">Chọn Danh sách Dự án &amp; Thời gian làm Báo cáo</h3>
+      </div>
+      <button type="button" class="btn-ghost btn-sm" onclick="closeDialog('modal-create-batch')">Đóng</button>
+    </div>
+
+    <div id="batch-create-empty-warning" style="display: none; padding: 14px; background: var(--color-stone-canvas); border: 1px solid var(--color-stone-border); border-radius: 8px; margin-bottom: 14px; font-size: 13px;">
+      Chưa có dự án nào trong hệ thống. Hãy nhấn <strong>+ Tạo dự án mới</strong> trước khi tạo đợt báo cáo hàng loạt.
+    </div>
+
+    <form id="form-create-batch" onsubmit="handleCreateBatchSubmit(event, 'draft')">
+      <div class="form-group">
+        <label class="form-label" for="batch-name-input">1. Tên đợt báo cáo hàng loạt *</label>
+        <input type="text" id="batch-name-input" class="seline-input" placeholder="VD: Báo cáo tuần 21/11 – 27/11/2026" required />
+      </div>
+
+      <div class="form-group">
+        <div class="form-label" style="margin-bottom: 6px;">
+          <span>2. Chọn danh sách Dự án cần báo cáo * (<strong id="batch-selected-proj-count">0</strong> dự án đã chọn)</span>
+          <div style="display: inline-flex; gap: 6px;">
+            <button type="button" class="btn-ghost btn-sm" style="height: 22px; padding: 0 8px; font-size: 11px;" onclick="toggleAllBatchProjectCheckboxes(true)">Chọn tất cả</button>
+            <button type="button" class="btn-ghost btn-sm" style="height: 22px; padding: 0 8px; font-size: 11px;" onclick="toggleAllBatchProjectCheckboxes(false)">Bỏ chọn</button>
+          </div>
+        </div>
+        <div id="batch-projects-checklist" class="batch-checklist-box">
+          <!-- Populated dynamically by app.js -->
+        </div>
+      </div>
+
+      <div style="background: var(--color-stone-canvas); border: 1px solid var(--color-stone-border); border-radius: 8px; padding: 12px 14px; margin-bottom: 12px;">
+        <div style="font-size: 12px; font-weight: 600; color: var(--color-ink-black); margin-bottom: 8px;">
+          3. Khoảng Ngày &amp; Giờ thống kê dữ liệu cho đợt báo cáo
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px;">
+          <div>
+            <label style="display: block; font-size: 11px; color: var(--color-warm-gray); margin-bottom: 3px;" for="batch-start-date">Từ ngày *</label>
+            <input type="date" id="batch-start-date" class="seline-input" style="padding: 6px 8px; font-size: 12px;" required />
+          </div>
+          <div>
+            <label style="display: block; font-size: 11px; color: var(--color-warm-gray); margin-bottom: 3px;" for="batch-start-time">Từ giờ *</label>
+            <input type="time" id="batch-start-time" class="seline-input" style="padding: 6px 8px; font-size: 12px;" value="00:00" required />
+          </div>
+          <div>
+            <label style="display: block; font-size: 11px; color: var(--color-warm-gray); margin-bottom: 3px;" for="batch-end-date">Đến ngày *</label>
+            <input type="date" id="batch-end-date" class="seline-input" style="padding: 6px 8px; font-size: 12px;" required />
+          </div>
+          <div>
+            <label style="display: block; font-size: 11px; color: var(--color-warm-gray); margin-bottom: 3px;" for="batch-end-time">Đến giờ *</label>
+            <input type="time" id="batch-end-time" class="seline-input" style="padding: 6px 8px; font-size: 12px;" value="23:59" required />
+          </div>
+        </div>
+      </div>
+
+      <div style="background: var(--color-stone-canvas); border: 1px solid var(--color-stone-border); border-radius: 8px; padding: 12px 14px; margin-bottom: 12px;">
+        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+          <span style="font-size: 12px; font-weight: 600; color: var(--color-ink-black);">
+            4. Ngày &amp; Giờ làm / lập báo cáo
+          </span>
+          <button type="button" class="btn-ghost btn-sm" onclick="setNowForBatchModalTime()">
+            🕒 Lấy giờ hiện tại
+          </button>
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+          <div>
+            <label style="display: block; font-size: 11px; color: var(--color-warm-gray); margin-bottom: 3px;" for="batch-gen-date">Ngày làm báo cáo</label>
+            <input type="date" id="batch-gen-date" class="seline-input" style="padding: 6px 8px; font-size: 12px;" />
+          </div>
+          <div>
+            <label style="display: block; font-size: 11px; color: var(--color-warm-gray); margin-bottom: 3px;" for="batch-gen-time">Giờ làm báo cáo</label>
+            <input type="time" id="batch-gen-time" class="seline-input" style="padding: 6px 8px; font-size: 12px;" />
+          </div>
+        </div>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 7px; margin-bottom: 14px; font-size: 12.5px; color: var(--color-ink-black);">
+        <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+          <input type="checkbox" id="batch-auto-suggest-eval" checked />
+          <span>Tự động gợi ý sẵn nội dung <strong>KẾT QUẢ / ĐÁNH GIÁ / TỐI ƯU</strong> để Admin chỉnh sửa nhanh</span>
+        </label>
+        <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+          <input type="checkbox" id="batch-sync-live-first" />
+          <span>Quét lại số liệu mới nhất từ Meta Ads cho các dự án đã chọn theo ngày vừa chọn trước khi tạo nháp</span>
+        </label>
+      </div>
+
+      <div class="dialog-footer" style="justify-content: space-between; flex-wrap: wrap;">
+        <button type="button" class="btn-ghost" onclick="closeDialog('modal-create-batch')">Hủy</button>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <button type="submit" class="btn-ghost">
+            📝 Tạo danh sách Nháp
+          </button>
+          <button type="button" class="btn-outline-cyan" onclick="handleCreateBatchSubmit(event, 'pending_approval')">
+            ⏳ Tạo &amp; Chuyển Chờ duyệt ngay
+          </button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ======================================================================
+       MODAL 11: XEM TRƯỚC A4 CỦA 1 DỰ ÁN TRONG ĐỢT BÁO CÁO HÀNG LOẠT
+       ====================================================================== -->
+  <dialog id="modal-batch-preview" class="seline-dialog" style="max-width: 960px; width: 95vw;">
+    <div class="dialog-header">
+      <div>
+        <div class="caption-text">XEM TRƯỚC FILE PDF SẼ ĐÓNG GÓI TRONG ZIP</div>
+        <h3 class="subheading" id="batch-preview-modal-title" style="margin-top: 2px;">Bản xem trước A4</h3>
+      </div>
+      <div style="display: flex; gap: 8px;">
+        <button type="button" class="btn-outline-cyan btn-sm" id="batch-preview-approve-btn" onclick="">
+          ✓ Duyệt OK dự án này
+        </button>
+        <button type="button" class="btn-ghost btn-sm" onclick="closeDialog('modal-batch-preview')">Đóng</button>
+      </div>
+    </div>
+    <div style="max-height: 75vh; overflow-y: auto; background: var(--color-stone-canvas); padding: 18px; border-radius: 10px; border: 1px solid var(--color-stone-border);">
+      <div class="pdf-a4-sheet" id="batch-preview-a4-sheet">
+        <!-- Rendered by app.js -->
+      </div>
+    </div>
+  </dialog>
+
   <!-- Toast notifications -->
   <div class="toast-container" id="toast-container"></div>
 
-  <script src="app.js"></script>
+  <script src="app.js?v=20261206_3"></script>
 </body>
 </html>
