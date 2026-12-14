@@ -554,6 +554,19 @@ html, body {
   color: var(--color-pure-white);
 }
 
+.scope-pill.active-green {
+  background-color: var(--color-positive-green);
+  border-color: var(--color-positive-green);
+  color: var(--color-pure-white);
+}
+
+.activity-filter-divider {
+  width: 1px;
+  height: 22px;
+  background-color: var(--color-stone-border);
+  margin: 0 4px;
+}
+
 .scope-pill-meta {
   font-size: 11px;
   opacity: 0.78;

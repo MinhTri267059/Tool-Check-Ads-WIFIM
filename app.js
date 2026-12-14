@@ -23,6 +23,7 @@ const EMPTY_CLEAN_STATE = {
 let appState = JSON.parse(JSON.stringify(EMPTY_CLEAN_STATE));
 let currentProjectId = "";
 let monitorScope = "__ALL__"; // '__ALL__' for aggregate view across all projects, or a specific project.id
+let monitorActivityFilter = "all"; // 'all' (Full list camp) | 'active_only' (Chỉ camp đang hoạt động)
 let currentBatchId = "";
 let currentBatchItemFilter = "all"; // 'all' | 'draft' | 'pending_approval' | 'approved'
 let currentAuthMode = "cookie";
@@ -467,6 +468,35 @@ function computeProjectTotals(project) {
   return computeTotalsFromAdGroups(project.adGroups || []);
 }
 
+function isActiveCampaignRow(ag) {
+  if (!ag) return false;
+  if (ag.status === "active") return true;
+  const deliv = String(ag.delivery || "").toLowerCase();
+  return deliv.includes("đang hoạt động") || deliv === "active";
+}
+
+function filterAdGroupsByMonitorActivity(adGroups) {
+  const list = adGroups || [];
+  if (monitorActivityFilter === "active_only") {
+    return list.filter(isActiveCampaignRow);
+  }
+  return list;
+}
+
+function setMonitorActivityFilter(mode) {
+  monitorActivityFilter = mode === "active_only" ? "active_only" : "all";
+  const statusSelect = document.getElementById("table-status-filter");
+  if (statusSelect) {
+    statusSelect.value = monitorActivityFilter === "active_only" ? "active" : "all";
+  }
+  renderAll();
+  showToast(
+    monitorActivityFilter === "active_only"
+      ? "🟢 Bảng giám sát: Chỉ hiển thị các chiến dịch đang hoạt động"
+      : "📋 Bảng giám sát: Hiển thị Full list toàn bộ chiến dịch"
+  );
+}
+
 // Build unified Monitor view context supporting both "__ALL__" (Tổng tất cả dự án) and specific project
 function getMonitorViewContext() {
   const allProjects = appState.projects || [];
@@ -475,7 +505,7 @@ function getMonitorViewContext() {
   const isAll = monitorScope === "__ALL__" || !allProjects.some((p) => p.id === monitorScope);
 
   if (isAll) {
-    const decoratedGroups = [];
+    const rawGroups = [];
     const allDaily = [];
     const prevAgg = { spend: 0, messages: 0, gmv: 0, engagement: 0, reach: 0, impressions: 0 };
 
@@ -483,7 +513,7 @@ function getMonitorViewContext() {
       const acc = getAccountById(p.accountId);
       const accName = acc ? acc.name : p.accountId;
       for (const ag of p.adGroups || []) {
-        decoratedGroups.push({
+        rawGroups.push({
           ...ag,
           _projectId: p.id,
           _projectName: p.name,
@@ -507,6 +537,8 @@ function getMonitorViewContext() {
       prevAgg.impressions += Number(pm.impressions) || 0;
     }
 
+    const decoratedGroups = filterAdGroupsByMonitorActivity(rawGroups);
+    const activeOnlyCount = rawGroups.filter(isActiveCampaignRow).length;
     const totals = computeTotalsFromAdGroups(decoratedGroups);
     const refProj = allProjects[0];
     const activeRange =
@@ -519,6 +551,8 @@ function getMonitorViewContext() {
       project: null,
       projects: allProjects,
       adGroups: decoratedGroups,
+      totalRawCount: rawGroups.length,
+      activeOnlyCount,
       dailyMetrics: allDaily,
       totals,
       prevMetrics: prevAgg,
@@ -531,19 +565,23 @@ function getMonitorViewContext() {
   const project = allProjects.find((p) => p.id === monitorScope) || allProjects[0];
   const acc = getAccountById(project.accountId);
   const accName = acc ? acc.name : project.accountId;
-  const decoratedGroups = (project.adGroups || []).map((ag) => ({
+  const rawGroups = (project.adGroups || []).map((ag) => ({
     ...ag,
     _projectId: project.id,
     _projectName: project.name,
     _accountId: project.accountId,
     _accountName: accName
   }));
-  const totals = computeProjectTotals(project);
+  const decoratedGroups = filterAdGroupsByMonitorActivity(rawGroups);
+  const activeOnlyCount = rawGroups.filter(isActiveCampaignRow).length;
+  const totals = computeTotalsFromAdGroups(decoratedGroups);
   return {
     isAll: false,
     project,
     projects: [project],
     adGroups: decoratedGroups,
+    totalRawCount: rawGroups.length,
+    activeOnlyCount,
     dailyMetrics: project.dailyMetrics || [],
     totals,
     prevMetrics: project.prevMetrics || {
@@ -666,8 +704,31 @@ function populateProjectSelectors() {
 
 function renderScopeSwitcherBars() {
   const projects = appState.projects || [];
-  const totalCampaigns = projects.reduce((s, p) => s + (p.adGroups?.length || 0), 0);
-  const totalSpendAll = projects.reduce((s, p) => s + computeProjectTotals(p).spend, 0);
+  const ctx = getMonitorViewContext();
+  const totalRawInScope = ctx ? ctx.totalRawCount : 0;
+  const activeInScope = ctx ? ctx.activeOnlyCount : 0;
+
+  const totalCampaigns = projects.reduce((s, p) => s + filterAdGroupsByMonitorActivity(p.adGroups).length, 0);
+  const totalSpendAll = projects.reduce(
+    (s, p) => s + computeTotalsFromAdGroups(filterAdGroupsByMonitorActivity(p.adGroups)).spend,
+    0
+  );
+
+  const activityFilterHtml =
+    projects.length === 0
+      ? ""
+      : `
+      <div class="activity-filter-divider"></div>
+      <span style="font-size: 11.5px; font-weight: 600; color: var(--color-warm-gray); margin-right: 2px;">Lọc camp:</span>
+      <button type="button" class="scope-pill ${monitorActivityFilter === "all" ? "active" : ""}" onclick="setMonitorActivityFilter('all')" title="Hiển thị toàn bộ chiến dịch (bao gồm cả đang tắt / đã hoàn tất)">
+        <span>📋 Full list camp</span>
+        <span class="scope-pill-meta">(${totalRawInScope})</span>
+      </button>
+      <button type="button" class="scope-pill ${monitorActivityFilter === "active_only" ? "active-green" : ""}" onclick="setMonitorActivityFilter('active_only')" title="Chỉ hiển thị các chiến dịch đang hoạt động trên toàn bảng giám sát">
+        <span>🟢 Chỉ camp đang hoạt động</span>
+        <span class="scope-pill-meta">(${activeInScope})</span>
+      </button>
+    `;
 
   const pillsHtml =
     projects.length === 0
@@ -680,8 +741,9 @@ function renderScopeSwitcherBars() {
       </button>
       ${projects
         .map((p) => {
-          const pt = computeProjectTotals(p);
-          const campCnt = (p.adGroups || []).length;
+          const filtered = filterAdGroupsByMonitorActivity(p.adGroups);
+          const pt = computeTotalsFromAdGroups(filtered);
+          const campCnt = filtered.length;
           return `
           <button type="button" class="scope-pill ${monitorScope === p.id ? "active" : ""}" onclick="onSelectMonitorScope('${escapeHtml(p.id)}')">
             <span>📁 ${escapeHtml(p.name)}</span>
@@ -690,6 +752,7 @@ function renderScopeSwitcherBars() {
         `;
         })
         .join("")}
+      ${activityFilterHtml}
     `;
 
   const topBar = document.getElementById("monitor-scope-bar");
@@ -1302,6 +1365,10 @@ async function triggerManualDataSync() {
       lastError = res.error;
       failedProjects.push(proj.name);
     }
+    // Gentle pacing between projects in bulk scan to avoid Meta Graph API code 4 rate-limit bursts
+    if (i < targets.length - 1) {
+      await new Promise((r) => setTimeout(r, 400));
+    }
   }
 
   if (btn) {
@@ -1441,7 +1508,8 @@ function renderMonitorDashboard() {
     }
     allSummaryTbody.innerHTML = projects
       .map((p) => {
-        const pt = computeProjectTotals(p);
+        const filteredRows = filterAdGroupsByMonitorActivity(p.adGroups);
+        const pt = computeTotalsFromAdGroups(filteredRows);
         const acc = getAccountById(p.accountId);
         return `
         <tr>
@@ -1453,7 +1521,7 @@ function renderMonitorDashboard() {
           <td style="font-size: 12px; color: var(--color-warm-gray);">
             ${escapeHtml(acc ? `${acc.name} (${acc.id})` : p.accountId)}
           </td>
-          <td class="text-right">${(p.adGroups || []).length}</td>
+          <td class="text-right">${filteredRows.length}</td>
           <td class="text-right" style="font-weight: 500;">${fmtVN(pt.messages)}</td>
           <td class="text-right" style="font-weight: 500;">${fmtVN(pt.gmv)}đ <span style="font-size:11px; color:var(--color-warm-gray);">(${pt.roas}x)</span></td>
           <td class="text-right">${fmtVN(pt.engagement)}</td>
@@ -1881,15 +1949,17 @@ function renderMultiProjectRadar(ctx = null) {
     ? `TOÀN HỆ THỐNG (${scopedProjects.length} DỰ ÁN)`
     : `DỰ ÁN: ${activeCtx.project?.name || ""}`;
 
+  const filterSuffix = monitorActivityFilter === "active_only" ? " · CHỈ CAMP ĐANG HOẠT ĐỘNG" : "";
+
   if (posCaptionEl) {
     posCaptionEl.textContent = isAll
-      ? `BẢNG ĐIỆN TỬ TOÀN HỆ THỐNG (GOM TẤT CẢ ${scopedProjects.length} DỰ ÁN) · MÃ TĂNG TRƯỞNG XANH`
-      : `TÌNH HÌNH CHIẾN DỊCH DỰ ÁN [${activeCtx.project?.name || ""}] · MÃ TĂNG TRƯỞNG XANH`;
+      ? `BẢNG ĐIỆN TỬ TOÀN HỆ THỐNG (GOM TẤT CẢ ${scopedProjects.length} DỰ ÁN${filterSuffix}) · MÃ TĂNG TRƯỞNG XANH`
+      : `TÌNH HÌNH CHIẾN DỊCH DỰ ÁN [${activeCtx.project?.name || ""}]${filterSuffix} · MÃ TĂNG TRƯỞNG XANH`;
   }
   if (negCaptionEl) {
     negCaptionEl.textContent = isAll
-      ? `BẢNG ĐIỆN TỬ TOÀN HỆ THỐNG (GOM TẤT CẢ ${scopedProjects.length} DỰ ÁN) · MÃ CẢNH BÁO ĐỎ`
-      : `TÌNH HÌNH CHIẾN DỊCH DỰ ÁN [${activeCtx.project?.name || ""}] · MÃ CẢNH BÁO ĐỎ`;
+      ? `BẢNG ĐIỆN TỬ TOÀN HỆ THỐNG (GOM TẤT CẢ ${scopedProjects.length} DỰ ÁN${filterSuffix}) · MÃ CẢNH BÁO ĐỎ`
+      : `TÌNH HÌNH CHIẾN DỊCH DỰ ÁN [${activeCtx.project?.name || ""}]${filterSuffix} · MÃ CẢNH BÁO ĐỎ`;
   }
 
   const positiveItems = [];
@@ -1899,11 +1969,12 @@ function renderMultiProjectRadar(ctx = null) {
   for (const proj of scopedProjects) {
     const acc = getAccountById(proj.accountId);
     const accLabel = acc ? `${acc.name} (${acc.id})` : proj.accountId;
-    const projTotals = computeProjectTotals(proj);
+    const scopedAdGroups = filterAdGroupsByMonitorActivity(proj.adGroups || []);
+    const projTotals = computeTotalsFromAdGroups(scopedAdGroups);
     const avgCpr = projTotals.cpr || 50000;
 
-    for (let idx = 0; idx < (proj.adGroups || []).length; idx++) {
-      const ag = proj.adGroups[idx];
+    for (let idx = 0; idx < scopedAdGroups.length; idx++) {
+      const ag = scopedAdGroups[idx];
       const spend = Number(ag.spend) || 0;
       const messages = Number(ag.messages) || 0;
       const gmv = Number(ag.gmv) || 0;

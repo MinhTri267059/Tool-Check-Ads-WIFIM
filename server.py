@@ -443,18 +443,21 @@ def fetch_live_meta_ads_data(project_id, act_id, cookie_str, access_token, start
 
     curr_range = json.dumps({"since": start_date, "until": end_date})
     cmp_range = json.dumps({"since": cmp_start, "until": cmp_end})
-    fields = (
-        "id,name,objective,effective_status,configured_status,daily_budget,lifetime_budget,"
-        f"insights.time_range({curr_range}){{spend,impressions,reach,cpc,cpm,ctr,actions,action_values}},"
-        f"cmp_insights:insights.time_range({cmp_range}){{spend,impressions,reach,cpc,cpm,ctr,actions,action_values}}"
-    )
+    # Lightweight metadata-only fields (avoids expensive nested insights on 100+ paused campaigns that trigger code 4 rate limits!)
+    camp_meta_fields = "id,name,objective,effective_status,configured_status,daily_budget,lifetime_budget"
+
+    def graph_get_json(url, hdrs, timeout_sec=7):
+        req = urllib.request.Request(url, headers=hdrs)
+        with urllib.request.urlopen(req, timeout=timeout_sec, context=ctx) as resp:
+            return json.loads(resp.read().decode("utf-8"))
 
     def try_fetch_with_token(tok):
         graph_url = (
             f"https://graph.facebook.com/v21.0/{act_id}/campaigns"
-            f"?fields={urllib.parse.quote(fields)}&limit=150&access_token={urllib.parse.quote(tok)}"
+            f"?fields={urllib.parse.quote(camp_meta_fields)}&limit=150&access_token={urllib.parse.quote(tok)}"
         )
         last_error = ""
+        is_rate_limit = False
         for use_cookie in (False, True):
             if use_cookie and not cookie_clean:
                 continue
@@ -462,49 +465,52 @@ def fetch_live_meta_ads_data(project_id, act_id, cookie_str, access_token, start
             if use_cookie:
                 hdrs["Cookie"] = cookie_clean
             try:
-                req = urllib.request.Request(graph_url, headers=hdrs)
-                with urllib.request.urlopen(req, timeout=7, context=ctx) as resp:
-                    return json.loads(resp.read().decode("utf-8")), None, use_cookie
+                return graph_get_json(graph_url, hdrs, 7), None, use_cookie, False
             except urllib.error.HTTPError as e:
                 err_body = e.read().decode("utf-8", errors="ignore")
+                err_code = ""
                 try:
                     err_obj = json.loads(err_body).get("error") or {}
                     err_msg = err_obj.get("message") or err_body[:240]
-                    err_code = err_obj.get("code", "")
+                    err_code = str(err_obj.get("code", ""))
                     last_error = f"Meta Graph API lỗi HTTP {e.code} (code {err_code}): {err_msg}"
                 except Exception:
                     last_error = f"Meta Graph API trả về lỗi HTTP {e.code}: {err_body[:240]}"
-                # If Meta explicitly says 'Error loading application', retrying with Cookie won't fix this token
-                if "error loading application" in last_error.lower():
+                low = last_error.lower()
+                if err_code in ("4", "17", "32", "613", "80004") or "limit reached" in low:
+                    is_rate_limit = True
+                    break
+                if "error loading application" in low:
                     break
             except Exception as e:
                 last_error = f"Không thể kết nối tới Meta Graph API: {str(e)}"
                 break
-        return None, last_error, False
+        return None, last_error, False, is_rate_limit
 
     payload = None
     working_token = ""
     refreshed_token = ""
     working_used_cookie = False
     last_err = ""
+    hit_rate_limit = False
     tried_tokens = set()
 
     # Step 1: Try pasted token first
     if pasted_token:
         tried_tokens.add(pasted_token)
-        payload, last_err, working_used_cookie = try_fetch_with_token(pasted_token)
+        payload, last_err, working_used_cookie, hit_rate_limit = try_fetch_with_token(pasted_token)
         if payload is not None:
             working_token = pasted_token
 
-    # Step 2: If no token OR pasted token failed (e.g. 'Error loading application'), extract live tokens from Cookie!
-    if payload is None and cookie_clean:
+    # Step 2: If no token OR pasted token failed (except rate limit), extract live tokens from Cookie!
+    if payload is None and cookie_clean and not hit_rate_limit:
         cookie_tokens, cookie_err = extract_all_tokens_from_cookie(act_id, cookie_clean)
         if cookie_tokens:
             for cand_tok in cookie_tokens[:3]:
                 if cand_tok in tried_tokens:
                     continue
                 tried_tokens.add(cand_tok)
-                cand_payload, cand_err, cand_used_cookie = try_fetch_with_token(cand_tok)
+                cand_payload, cand_err, cand_used_cookie, cand_rl = try_fetch_with_token(cand_tok)
                 if cand_payload is not None:
                     payload = cand_payload
                     working_token = cand_tok
@@ -514,11 +520,20 @@ def fetch_live_meta_ads_data(project_id, act_id, cookie_str, access_token, start
                     break
                 if cand_err:
                     last_err = cand_err
+                if cand_rl:
+                    hit_rate_limit = True
+                    break
         elif cookie_err and not last_err:
             last_err = cookie_err
 
     if payload is None:
-        if "error loading application" in (last_err or "").lower():
+        low_err = (last_err or "").lower()
+        if hit_rate_limit or "limit reached" in low_err:
+            last_err = (
+                "Meta Graph API tạm giới hạn tốc độ gọi (HTTP 403 · code 4: Application request limit reached) "
+                "do quét nhiều dự án liên tiếp. Hãy đợi khoảng 2–5 phút rồi quét từng dự án lẻ (dữ liệu cũ trong SQLite vẫn được giữ nguyên)."
+            )
+        elif "error loading application" in low_err:
             last_err = (
                 "Meta Graph API báo 'Error loading application' với Token EAAB hiện tại "
                 "(App EAABsbCS bị Meta hạn chế gọi Graph API). "
@@ -549,16 +564,49 @@ def fetch_live_meta_ads_data(project_id, act_id, cookie_str, access_token, start
     if working_used_cookie and cookie_clean:
         headers["Cookie"] = cookie_clean
 
+    # Lightweight Account-Level Insights (only campaigns with activity in [start_date, end_date] — ~90% less Meta CPU!)
+    curr_insights_map = {}
+    curr_ins_url = (
+        f"https://graph.facebook.com/v21.0/{act_id}/insights"
+        f"?level=campaign&time_range={urllib.parse.quote(curr_range)}"
+        f"&fields=campaign_id,campaign_name,spend,impressions,reach,cpc,cpm,ctr,actions,action_values"
+        f"&limit=200&access_token={urllib.parse.quote(token)}"
+    )
+    try:
+        curr_ins_payload = graph_get_json(curr_ins_url, headers, 8)
+        for ins_row in curr_ins_payload.get("data") or []:
+            cid = str(ins_row.get("campaign_id") or "")
+            if cid:
+                curr_insights_map[cid] = ins_row
+    except Exception:
+        pass
+
+    cmp_insights_map = {}
+    if curr_insights_map:
+        cmp_ins_url = (
+            f"https://graph.facebook.com/v21.0/{act_id}/insights"
+            f"?level=campaign&time_range={urllib.parse.quote(cmp_range)}"
+            f"&fields=campaign_id,spend,impressions,reach,actions,action_values"
+            f"&limit=200&access_token={urllib.parse.quote(token)}"
+        )
+        try:
+            cmp_ins_payload = graph_get_json(cmp_ins_url, headers, 7)
+            for cins_row in cmp_ins_payload.get("data") or []:
+                cid = str(cins_row.get("campaign_id") or "")
+                if cid:
+                    cmp_insights_map[cid] = cins_row
+        except Exception:
+            pass
+
     campaigns_data = payload.get("data") or []
     rows = []
 
     for item in campaigns_data:
-        ins_list = (item.get("insights") or {}).get("data") or []
-        ins = ins_list[0] if ins_list else {}
+        cid = str(item.get("id") or "")
+        ins = curr_insights_map.get(cid) or {}
         parsed_curr = parse_insight_actions(ins)
 
-        cmp_list = (item.get("cmp_insights") or {}).get("data") or []
-        cmp_ins = cmp_list[0] if cmp_list else {}
+        cmp_ins = cmp_insights_map.get(cid) or {}
         parsed_cmp = parse_insight_actions(cmp_ins)
 
         eff = item.get("effective_status", "PAUSED")
@@ -620,16 +668,15 @@ def fetch_live_meta_ads_data(project_id, act_id, cookie_str, access_token, start
         })
 
     daily_rows = []
-    daily_url = (
-        f"https://graph.facebook.com/v21.0/{act_id}/insights"
-        f"?level=campaign&time_increment=1&time_range={urllib.parse.quote(curr_range)}"
-        f"&fields=campaign_id,campaign_name,date_start,spend,impressions,reach,cpc,actions,action_values"
-        f"&limit=200&access_token={urllib.parse.quote(token)}"
-    )
-    try:
-        req_d = urllib.request.Request(daily_url, headers=headers)
-        with urllib.request.urlopen(req_d, timeout=10, context=ctx) as resp_d:
-            d_payload = json.loads(resp_d.read().decode("utf-8"))
+    if curr_insights_map:
+        daily_url = (
+            f"https://graph.facebook.com/v21.0/{act_id}/insights"
+            f"?level=campaign&time_increment=1&time_range={urllib.parse.quote(curr_range)}"
+            f"&fields=campaign_id,campaign_name,date_start,spend,impressions,reach,cpc,actions,action_values"
+            f"&limit=200&access_token={urllib.parse.quote(token)}"
+        )
+        try:
+            d_payload = graph_get_json(daily_url, headers, 7)
             for ditem in d_payload.get("data") or []:
                 p_act = parse_insight_actions(ditem)
                 iso_d = ditem.get("date_start", "")
@@ -649,8 +696,8 @@ def fetch_live_meta_ads_data(project_id, act_id, cookie_str, access_token, start
                     "spend": int(float(ditem.get("spend", 0) or 0)),
                     "cpc": int(float(ditem.get("cpc", 0) or 0))
                 })
-    except Exception:
-        pass
+        except Exception:
+            pass
 
     return {
         "ok": True,
