@@ -1121,6 +1121,11 @@ async function syncSingleProjectData(project, opts = {}) {
       if (data && data.ok && Array.isArray(data.campaigns)) {
         syncedCampaigns = data.campaigns;
         syncedDaily = data.dailyMetrics || [];
+        if (data.refreshedToken) {
+          linkedAcc.accessToken = data.refreshedToken;
+          linkedAcc.status = "active";
+          linkedAcc.health = "healthy";
+        }
       } else if (data && data.error) {
         syncErrorMsg = data.error;
       }
@@ -1129,7 +1134,15 @@ async function syncSingleProjectData(project, opts = {}) {
     syncErrorMsg = "Không thể kết nối tới backend /api/sync-account.";
   }
 
-  if (syncErrorMsg && (linkedAcc.accessToken || (linkedAcc.rawCredential || "").includes("EAA"))) {
+  // Only attempt browser-direct Graph API fallback when backend itself had a local network/DNS failure,
+  // NOT when Meta Graph API already responded with an OAuth/app error (such as 'Error loading application').
+  const isBackendNetworkFailure =
+    syncErrorMsg.includes("Không thể kết nối tới backend") ||
+    syncErrorMsg.includes("nodename") ||
+    syncErrorMsg.includes("URLError") ||
+    syncErrorMsg.includes("Không thể kết nối tới Meta Graph API");
+
+  if (syncErrorMsg && isBackendNetworkFailure && (linkedAcc.accessToken || (linkedAcc.rawCredential || "").includes("EAA"))) {
     const tok = linkedAcc.accessToken || linkedAcc.rawCredential;
     try {
       const browserRes = await fetchMetaGraphDirectlyFromBrowser(
@@ -1258,6 +1271,7 @@ async function triggerManualDataSync() {
 
   let okCount = 0;
   let lastError = "";
+  let failedProjects = [];
   let totalSpendSynced = 0;
   let totalMsgSynced = 0;
   let lastTimeStr = "";
@@ -1271,6 +1285,7 @@ async function triggerManualDataSync() {
       lastTimeStr = res.timeStr;
     } else {
       lastError = res.error;
+      failedProjects.push(proj.name);
     }
   }
 
@@ -1296,7 +1311,11 @@ async function triggerManualDataSync() {
   if (okCount === 0 && lastError) {
     showToast(lastError);
   } else if (targets.length > 1) {
-    showToast(`Đã quét ${okCount}/${targets.length} dự án: Tổng chi phí ${fmtVN(totalSpendSynced)}đ · ${fmtVN(totalMsgSynced)} tin nhắn`);
+    const failNote =
+      failedProjects.length > 0
+        ? ` · ⚠️ Lỗi ${failedProjects.length} dự án (${failedProjects.slice(0, 3).join(", ")}${failedProjects.length > 3 ? "..." : ""}): xem Nhật ký bên dưới`
+        : "";
+    showToast(`Đã quét ${okCount}/${targets.length} dự án: Tổng chi ${fmtVN(totalSpendSynced)}đ · ${fmtVN(totalMsgSynced)} tin nhắn${failNote}`);
   } else {
     const p = targets[0];
     const t = computeProjectTotals(p);
@@ -2561,6 +2580,9 @@ async function verifyAccountSession(accId) {
     if (data.ok) {
       acc.status = "active";
       acc.health = "healthy";
+      if (data.refreshedToken) {
+        acc.accessToken = data.refreshedToken;
+      }
     } else {
       acc.status = "expired";
       acc.health = "cookie_expired";
@@ -2595,7 +2617,9 @@ function handleSaveRenewedCookie(e) {
   if (!acc) return;
 
   const newCookie = document.getElementById("renew-cookie-input").value.trim();
-  const newToken = document.getElementById("renew-token-input").value.trim();
+  const rawToken = document.getElementById("renew-token-input").value.trim();
+  const tokenMatch = rawToken.match(/EAA[A-Za-z0-9_-]{25,}/);
+  const newToken = tokenMatch ? tokenMatch[0] : rawToken;
 
   if (!newCookie && !newToken) {
     showToast("Vui lòng dán Chuỗi Cookie mới hoặc Access Token mới!");
@@ -2609,12 +2633,11 @@ function handleSaveRenewedCookie(e) {
     acc.cookiePreview = cUser ? `c_user=${cUser}; xs=***` : newCookie.slice(0, 36) + "...";
     if (cUser) acc.viaUid = cUser;
   }
-  if (newToken) {
-    acc.accessToken = newToken;
-    if (!newCookie) {
-      acc.authMethod = "oauth";
-      acc.cookiePreview = newToken.slice(0, 24) + "...";
-    }
+  // Always sync acc.accessToken (clearing it if user emptied the input so Cookie can auto-extract EAAG)
+  acc.accessToken = newToken;
+  if (newToken && !newCookie) {
+    acc.authMethod = "oauth";
+    acc.cookiePreview = newToken.slice(0, 24) + "...";
   }
 
   const nowStr = new Date().toISOString().slice(0, 19).replace("T", " ");

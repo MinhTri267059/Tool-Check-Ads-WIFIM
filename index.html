@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261206_3" />
+  <link rel="stylesheet" href="styles.css?v=20261214_4" />
 </head>
 <body>
   <div class="page-container">
@@ -1510,9 +1510,10 @@
 
       <div class="form-group">
         <label class="form-label" for="renew-token-input">
-          <span>2. Hoặc dán bổ sung Access Token (`EAAB...` / `EAAG...` — Khuyên dùng để quét Graph API trực tiếp)</span>
+          <span>2. Hoặc dán Access Token <strong>EAAG...</strong> (Ưu tiên dùng <code>EAAG</code> vì một số <code>EAAB</code> bị Meta báo <em>Error loading application</em>)</span>
+          <button type="button" class="btn-ghost btn-sm" style="height: 22px; padding: 0 8px; font-size: 11px;" onclick="document.getElementById('renew-token-input').value = '';">Xóa Token cũ</button>
         </label>
-        <input type="text" id="renew-token-input" class="seline-input" placeholder="EAABwzLixnjYBO... (Lấy bằng cách Ctrl+U trên trang Ads Manager rồi Ctrl+F tìm EAAB)" />
+        <input type="text" id="renew-token-input" class="seline-input" placeholder="EAAG... (Mở business.facebook.com/content_management -> Ctrl+U -> Ctrl+F tìm EAAG — hoặc để trống để tự lấy từ Cookie)" />
       </div>
 
       <div class="dialog-footer">
@@ -1740,6 +1741,6 @@
   <!-- Toast notifications -->
   <div class="toast-container" id="toast-container"></div>
 
-  <script src="app.js?v=20261206_3"></script>
+  <script src="app.js?v=20261214_4"></script>
 </body>
 </html>

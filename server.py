@@ -214,56 +214,147 @@ def normalize_act_id(raw_id):
     return f"act_{cleaned}" if cleaned else str(raw_id or "").strip()
 
 
-def extract_access_token_from_cookie(act_id, cookie_str):
+def sanitize_access_token(raw_token):
+    """Extract a clean EAA... token even if the user copied quotes, whitespace, or surrounding HTML/JSON."""
+    s = str(raw_token or "").strip()
+    if not s:
+        return ""
+    s = s.replace("\\/", "/").replace('\\"', '"')
+    m = re.search(r"(EAA[A-Za-z0-9_-]{25,})", s)
+    return m.group(1) if m else s
+
+
+def extract_all_tokens_from_cookie(act_id, cookie_str):
     """
-    Uses the provided Facebook Session Cookie to request the Ads Manager page
-    and dynamically extract the live EAA... access_token.
+    Uses the provided Facebook Session Cookie to fetch multiple Meta Business / Ads Manager pages
+    and extract ALL unique EAA... access_token candidates, prioritizing EAAG... (Business Suite)
+    tokens which reliably work on Graph API v21.0 and avoid the 'Error loading application' block
+    affecting some EAABsbCS1iHg... Ads Manager client tokens.
     """
+    if not cookie_str or not str(cookie_str).strip():
+        return [], "Chưa có Cookie để trích xuất Token."
+
     ctx = ssl.create_default_context()
     numeric_id = re.sub(r"[^0-9]", "", act_id)
     urls_to_try = [
-        f"https://adsmanager.facebook.com/adsmanager/manage/campaigns?act={numeric_id}",
+        "https://business.facebook.com/content_management",
+        "https://business.facebook.com/billing_hub/accounts",
         f"https://business.facebook.com/adsmanager/manage/campaigns?act={numeric_id}",
-        "https://adsmanager.facebook.com/adsmanager/manage/accounts"
+        f"https://adsmanager.facebook.com/adsmanager/manage/campaigns?act={numeric_id}",
+        "https://business.facebook.com/settings/ad-accounts",
+        "https://adsmanager.facebook.com/adsmanager/manage/accounts",
     ]
     headers = {
         "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         "Accept-Language": "vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7",
-        "Cookie": cookie_str,
+        "Cookie": cookie_str.strip(),
         "Sec-Fetch-Dest": "document",
         "Sec-Fetch-Mode": "navigate",
         "Sec-Fetch-Site": "none"
     }
 
+    found_tokens = []
+    seen = set()
     last_err = ""
+    redirected_login = False
+
+    def add_tok(t):
+        clean = sanitize_access_token(t)
+        if clean and len(clean) >= 40 and clean not in seen:
+            seen.add(clean)
+            found_tokens.append(clean)
+
+    patterns = [
+        r'(EAAG[A-Za-z0-9]{40,})',
+        r'"access_token"\s*:\s*"(EAA[A-Za-z0-9]+)"',
+        r'accessToken"\s*:\s*"(EAA[A-Za-z0-9]+)"',
+        r'__accessToken\s*=\s*"(EAA[A-Za-z0-9]+)"',
+        r'(EAAB[A-Za-z0-9]{40,})',
+        r'(EAA[A-Za-z0-9]{50,})',
+    ]
+
     for url in urls_to_try:
         try:
             req = urllib.request.Request(url, headers=headers)
             with urllib.request.urlopen(req, timeout=10, context=ctx) as resp:
-                html = resp.read().decode("utf-8", errors="ignore")
-                patterns = [
-                    r'"access_token"\s*:\s*"(EAA[A-Za-z0-9]+)"',
-                    r'accessToken"\s*:\s*"(EAA[A-Za-z0-9]+)"',
-                    r'__accessToken\s*=\s*"(EAA[A-Za-z0-9]+)"',
-                    r'(EAAB[A-Za-z0-9]{40,})',
-                    r'(EAAG[A-Za-z0-9]{40,})',
-                    r'(EAA[A-Za-z0-9]{50,})'
-                ]
-                for pat in patterns:
-                    m = re.search(pat, html)
-                    if m:
-                        return m.group(1), None
-                if "login" in resp.geturl().lower() or "checkpoint" in resp.geturl().lower():
+                final_url = (resp.geturl() or "").lower()
+                if "login" in final_url or "checkpoint" in final_url:
+                    redirected_login = True
                     last_err = f"Cookie bị chuyển hướng tới trang đăng nhập/checkpoint ({resp.geturl()})"
-                else:
-                    last_err = "Đã kết nối tới Facebook nhưng không tìm thấy khóa EAA Token tự động trong HTML (Bạn có thể dán thêm Access Token EAAB/EAAG hoặc tải file CSV xuất từ Ads Manager)."
+                    continue
+                html = resp.read().decode("utf-8", errors="ignore")
+                for pat in patterns:
+                    for match in re.findall(pat, html):
+                        add_tok(match)
+                if any(t.startswith("EAAG") for t in found_tokens):
+                    break
         except urllib.error.URLError as e:
             last_err = f"Lỗi kết nối mạng tới Facebook ({str(e)})"
         except Exception as e:
             last_err = str(e)
 
-    return None, last_err
+    def token_priority(t):
+        if t.startswith("EAAG"):
+            return 0
+        if not t.startswith("EAABsbCS"):
+            return 1
+        return 2
+
+    found_tokens.sort(key=token_priority)
+
+    if not found_tokens:
+        if redirected_login:
+            return [], last_err
+        return [], (
+            last_err
+            or "Đã kết nối tới Facebook nhưng không tìm thấy khóa EAAG/EAAB Token tự động trong HTML "
+               "(Hãy lấy Token EAAG... tại business.facebook.com/content_management -> Ctrl+U -> tìm EAAG)."
+        )
+
+    return found_tokens, None
+
+
+def extract_access_token_from_cookie(act_id, cookie_str):
+    tokens, err = extract_all_tokens_from_cookie(act_id, cookie_str)
+    if tokens:
+        return tokens[0], None
+    return None, err
+
+
+def probe_graph_account_token(act_id, token, cookie_str=""):
+    """Quickly checks whether a token can read the given act_... via Meta Graph API v21.0."""
+    ctx = ssl.create_default_context()
+    url = (
+        f"https://graph.facebook.com/v21.0/{act_id}"
+        f"?fields=id,name,account_status&access_token={urllib.parse.quote(token)}"
+    )
+    last_err = "Unknown error"
+    for use_cookie in (False, True):
+        if use_cookie and not cookie_str:
+            continue
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            "Accept": "application/json"
+        }
+        if use_cookie:
+            headers["Cookie"] = cookie_str
+        try:
+            req = urllib.request.Request(url, headers=headers)
+            with urllib.request.urlopen(req, timeout=8, context=ctx) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                if data.get("id"):
+                    return True, data, None
+        except urllib.error.HTTPError as e:
+            err_body = e.read().decode("utf-8", errors="ignore")
+            try:
+                err_msg = json.loads(err_body).get("error", {}).get("message", err_body[:200])
+            except Exception:
+                err_msg = err_body[:200]
+            last_err = f"HTTP {e.code}: {err_msg}"
+        except Exception as e:
+            last_err = str(e)
+    return False, None, last_err
 
 
 def parse_insight_actions(ins_obj):
@@ -313,28 +404,103 @@ def parse_insight_actions(ins_obj):
 
 def fetch_live_meta_ads_data(project_id, act_id, cookie_str, access_token, start_date, end_date, cmp_start, cmp_end):
     """
-    1. First checks if daily insights exist in SQLite `campaign_daily_insights` for this project
-       and aggregates them via SQL `BETWEEN start_date AND end_date`.
-    2. If an Access Token / Cookie is available for live Meta Graph API v21.0, queries Facebook directly
-       and stores the returned records into SQLite.
+    Fetches live Meta Graph API v21.0 campaign & daily insight metrics.
+    - Sanitizes pasted access_token.
+    - If pasted token fails (e.g. 'Error loading application' on EAABsbCS1iHg... or expired token),
+      automatically extracts ALL candidate tokens (prioritizing EAAG... from business.facebook.com)
+      using cookie_str and tries each until one succeeds!
+    - Tries both token-only and token+cookie requests to avoid c_user mismatch rejections.
     """
     ctx = ssl.create_default_context()
-    headers = {
+    base_headers = {
         "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
         "Accept": "application/json"
     }
-    if cookie_str:
-        headers["Cookie"] = cookie_str
 
-    token = (access_token or "").strip()
-    token_err = None
+    pasted_token = sanitize_access_token(access_token)
+    cookie_clean = str(cookie_str or "").strip()
 
-    if not token and cookie_str:
-        token, token_err = extract_access_token_from_cookie(act_id, cookie_str)
+    curr_range = json.dumps({"since": start_date, "until": end_date})
+    cmp_range = json.dumps({"since": cmp_start, "until": cmp_end})
+    fields = (
+        "id,name,objective,effective_status,configured_status,daily_budget,lifetime_budget,"
+        f"insights.time_range({curr_range}){{spend,impressions,reach,cpc,cpm,ctr,actions,action_values}},"
+        f"cmp_insights:insights.time_range({cmp_range}){{spend,impressions,reach,cpc,cpm,ctr,actions,action_values}}"
+    )
 
-    if not token:
-        # Check if SQLite database already has daily insights facts stored (e.g. from previous scans or CSV imports)
-        if project_id:
+    def try_fetch_with_token(tok):
+        graph_url = (
+            f"https://graph.facebook.com/v21.0/{act_id}/campaigns"
+            f"?fields={urllib.parse.quote(fields)}&limit=150&access_token={urllib.parse.quote(tok)}"
+        )
+        last_error = ""
+        for use_cookie in (False, True):
+            if use_cookie and not cookie_clean:
+                continue
+            hdrs = dict(base_headers)
+            if use_cookie:
+                hdrs["Cookie"] = cookie_clean
+            try:
+                req = urllib.request.Request(graph_url, headers=hdrs)
+                with urllib.request.urlopen(req, timeout=14, context=ctx) as resp:
+                    return json.loads(resp.read().decode("utf-8")), None, use_cookie
+            except urllib.error.HTTPError as e:
+                err_body = e.read().decode("utf-8", errors="ignore")
+                try:
+                    err_obj = json.loads(err_body).get("error") or {}
+                    err_msg = err_obj.get("message") or err_body[:240]
+                    err_code = err_obj.get("code", "")
+                    last_error = f"Meta Graph API lỗi HTTP {e.code} (code {err_code}): {err_msg}"
+                except Exception:
+                    last_error = f"Meta Graph API trả về lỗi HTTP {e.code}: {err_body[:240]}"
+            except Exception as e:
+                last_error = f"Không thể kết nối tới Meta Graph API: {str(e)}"
+        return None, last_error, False
+
+    payload = None
+    working_token = ""
+    refreshed_token = ""
+    working_used_cookie = False
+    last_err = ""
+    tried_tokens = set()
+
+    # Step 1: Try pasted token first
+    if pasted_token:
+        tried_tokens.add(pasted_token)
+        payload, last_err, working_used_cookie = try_fetch_with_token(pasted_token)
+        if payload is not None:
+            working_token = pasted_token
+
+    # Step 2: If no token OR pasted token failed (e.g. 'Error loading application'), extract live tokens from Cookie!
+    if payload is None and cookie_clean:
+        cookie_tokens, cookie_err = extract_all_tokens_from_cookie(act_id, cookie_clean)
+        if cookie_tokens:
+            for cand_tok in cookie_tokens:
+                if cand_tok in tried_tokens:
+                    continue
+                tried_tokens.add(cand_tok)
+                cand_payload, cand_err, cand_used_cookie = try_fetch_with_token(cand_tok)
+                if cand_payload is not None:
+                    payload = cand_payload
+                    working_token = cand_tok
+                    refreshed_token = cand_tok
+                    working_used_cookie = cand_used_cookie
+                    last_err = ""
+                    break
+                if cand_err:
+                    last_err = cand_err
+        elif cookie_err and not last_err:
+            last_err = cookie_err
+
+    if payload is None:
+        if "error loading application" in (last_err or "").lower():
+            last_err = (
+                "Meta Graph API báo 'Error loading application' với Token EAAB hiện tại "
+                "(App EAABsbCS bị Meta hạn chế gọi Graph API). "
+                "Cách xử lý: (1) Xóa ô Token để hệ thống tự lấy EAAG từ Cookie mới, HOẶC "
+                "(2) Mở https://business.facebook.com/content_management → nhấn Ctrl+U → Ctrl+F tìm 'EAAG' và dán Token EAAG... vào ô Token."
+            )
+        elif not tried_tokens and project_id:
             sql_camps, sql_daily = database.query_project_metrics_by_sql_window(
                 project_id, start_date, end_date, cmp_start, cmp_end
             )
@@ -348,43 +514,15 @@ def fetch_live_meta_ads_data(project_id, act_id, cookie_str, access_token, start
 
         return {
             "ok": False,
-            "error": token_err or "Chưa có Access Token (EAAB.../EAAG...) hoặc Cookie không trích xuất được Token. Bạn có thể dán Token hoặc tải file CSV từ Ads Manager vào Database.",
+            "error": last_err or "Chưa có Access Token (EAAG.../EAAB...) hoặc Cookie không trích xuất được Token hợp lệ.",
             "campaigns": [],
             "dailyMetrics": []
         }
 
-    curr_range = json.dumps({"since": start_date, "until": end_date})
-    cmp_range = json.dumps({"since": cmp_start, "until": cmp_end})
-
-    fields = (
-        "id,name,objective,effective_status,configured_status,daily_budget,lifetime_budget,"
-        f"insights.time_range({curr_range}){{spend,impressions,reach,cpc,cpm,ctr,actions,action_values}},"
-        f"cmp_insights:insights.time_range({cmp_range}){{spend,impressions,reach,cpc,cpm,ctr,actions,action_values}}"
-    )
-    graph_url = (
-        f"https://graph.facebook.com/v21.0/{act_id}/campaigns"
-        f"?fields={urllib.parse.quote(fields)}&limit=150&access_token={urllib.parse.quote(token)}"
-    )
-
-    try:
-        req = urllib.request.Request(graph_url, headers=headers)
-        with urllib.request.urlopen(req, timeout=12, context=ctx) as resp:
-            payload = json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as e:
-        err_body = e.read().decode("utf-8", errors="ignore")
-        return {
-            "ok": False,
-            "error": f"Meta Graph API trả về lỗi HTTP {e.code}: {err_body[:240]}",
-            "campaigns": [],
-            "dailyMetrics": []
-        }
-    except Exception as e:
-        return {
-            "ok": False,
-            "error": f"Không thể kết nối tới Meta Graph API: {str(e)}",
-            "campaigns": [],
-            "dailyMetrics": []
-        }
+    token = working_token
+    headers = dict(base_headers)
+    if working_used_cookie and cookie_clean:
+        headers["Cookie"] = cookie_clean
 
     campaigns_data = payload.get("data") or []
     rows = []
@@ -492,6 +630,7 @@ def fetch_live_meta_ads_data(project_id, act_id, cookie_str, access_token, start
     return {
         "ok": True,
         "source": "live_meta_graph_api",
+        "refreshedToken": refreshed_token,
         "campaigns": rows,
         "dailyMetrics": daily_rows
     }
@@ -571,38 +710,69 @@ class RequestHandler(http.server.SimpleHTTPRequestHandler):
         if self.path == "/api/test-connection":
             account_id = normalize_act_id(body.get("accountId", ""))
             credential = str(body.get("credential", "") or "")
-            token_str = str(body.get("accessToken", "") or "")
+            token_str = sanitize_access_token(body.get("accessToken", ""))
 
             has_valid_cookie_keys = ("c_user=" in credential and "xs=" in credential)
             has_valid_token_format = ("EAA" in token_str or "EAA" in credential)
 
-            # Try live extraction if network is reachable, but do not fail a valid c_user+xs cookie on network sandbox error
             live_note = ""
             is_explicitly_expired = False
+            working_token = ""
 
-            if has_valid_cookie_keys:
+            if token_str:
+                ok_probe, acc_info, probe_err = probe_graph_account_token(account_id, token_str, credential)
+                if ok_probe:
+                    working_token = token_str
+                    live_note = f"✓ Token hoạt động tốt trên Meta Graph API! Tài khoản: {acc_info.get('name', account_id)} ({account_id})."
+                elif has_valid_cookie_keys:
+                    cand_tokens, ext_err = extract_all_tokens_from_cookie(account_id, credential)
+                    for ct in cand_tokens:
+                        ok_c, acc_c, _ = probe_graph_account_token(account_id, ct, credential)
+                        if ok_c:
+                            working_token = ct
+                            live_note = f"✓ Token cũ bị lỗi ({probe_err}), đã tự động trích xuất Token {ct[:6]}... mới từ Cookie và kết nối thành công tới {acc_c.get('name', account_id)}!"
+                            break
+                    if not working_token:
+                        is_explicitly_expired = True
+                        if ext_err and ("checkpoint" in ext_err.lower() or "chuyển hướng tới trang đăng nhập" in ext_err.lower()):
+                            live_note = ext_err
+                        else:
+                            live_note = f"Token lỗi ({probe_err}). Hãy xóa ô Token EAAB cũ và dán Token EAAG từ business.facebook.com/content_management hoặc cập nhật Cookie mới."
+                else:
+                    is_explicitly_expired = True
+                    live_note = f"Token không gọi được Graph API ({probe_err}). Khuyên dùng Token EAAG từ business.facebook.com/content_management."
+                ok_flag = not is_explicitly_expired
+            elif has_valid_cookie_keys:
                 c_user_match = re.search(r"c_user=([0-9]+)", credential)
                 c_uid = c_user_match.group(1) if c_user_match else ""
-                tok, err = extract_access_token_from_cookie(account_id, credential)
-                if tok:
-                    live_note = f"Đã xác thực Cookie (c_user={c_uid}) & trích xuất Token trực tiếp thành công!"
-                elif err and ("checkpoint" in err.lower() or "chuyển hướng tới trang đăng nhập" in err.lower()):
-                    is_explicitly_expired = True
-                    live_note = err
-                else:
-                    live_note = f"Phiên Cookie hợp lệ (c_user={c_uid}; xs=OK) — Đã lưu an toàn vào SQLite Database."
+                cand_tokens, err = extract_all_tokens_from_cookie(account_id, credential)
+                for ct in cand_tokens:
+                    ok_c, acc_c, _ = probe_graph_account_token(account_id, ct, credential)
+                    if ok_c:
+                        working_token = ct
+                        live_note = f"✓ Đã xác thực Cookie (c_user={c_uid}) & tự động lấy Token {ct[:6]}... kết nối thành công tới {acc_c.get('name', account_id)}!"
+                        break
+                if not working_token:
+                    if err and ("checkpoint" in err.lower() or "chuyển hướng tới trang đăng nhập" in err.lower()):
+                        is_explicitly_expired = True
+                        live_note = err
+                    elif cand_tokens:
+                        live_note = f"Cookie (c_user={c_uid}) đã trích xuất được {len(cand_tokens)} token nhưng chưa đọc được {account_id} — kiểm tra lại quyền truy cập của Via trên tài khoản này."
+                    else:
+                        live_note = f"Phiên Cookie hợp lệ (c_user={c_uid}; xs=OK) — Đã lưu trong SQLite. Nếu quét bị chặn, hãy dán thêm Token EAAG từ business.facebook.com/content_management."
                 ok_flag = not is_explicitly_expired
             elif has_valid_token_format:
                 ok_flag = True
-                live_note = "Khóa Access Token (EAA...) hợp lệ — Đã lưu vào SQLite Database."
+                live_note = "Khóa Access Token (EAA...) đã lưu vào SQLite Database."
             else:
                 ok_flag = False
-                live_note = "Chuỗi Cookie thiếu khóa c_user= hoặc xs= (Hoặc chưa nhập Access Token EAA...)."
+                live_note = "Chuỗi Cookie thiếu khóa c_user= hoặc xs= (Hoặc chưa nhập Access Token EAAG.../EAAB...)."
 
             result = {
                 "ok": ok_flag,
                 "accountId": account_id,
                 "status": "active" if ok_flag else "expired",
+                "refreshedToken": working_token,
                 "verifiedAt": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                 "message": live_note
             }
