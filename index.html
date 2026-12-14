@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261214_6" />
+  <link rel="stylesheet" href="styles.css?v=20261214_7" />
 </head>
 <body>
   <div class="page-container">
@@ -406,7 +406,7 @@
               <input type="search" id="table-search-input" class="seline-input" style="width: 210px;" placeholder="Tìm dự án, chiến dịch, nhóm QC..." oninput="renderMonitorDashboard()" />
               <select id="table-status-filter" class="seline-select" style="width: auto;" onchange="renderMonitorDashboard()">
                 <option value="all">Tất cả trạng thái</option>
-                <option value="active">Đang hoạt động</option>
+                <option value="active" selected>Đang hoạt động</option>
                 <option value="paused">Đang tắt</option>
                 <option value="completed">Đã hoàn tất</option>
                 <option value="review">Đang xét duyệt</option>
@@ -764,6 +764,29 @@
             <input type="text" id="edit-vat-note" class="seline-input" value="Chi phí quảng cáo chưa gồm VAT 10%." oninput="liveUpdatePreviewFromEditor()" />
           </div>
 
+          <!-- TỰ CHỌN CHIẾN DỊCH ĐƯA VÀO BÁO CÁO (TÁCH RIÊNG PAGE TRONG CÙNG 1 TK ADS) -->
+          <div class="report-camp-picker-box" id="report-campaign-picker-box">
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 8px; flex-wrap: wrap;">
+              <span style="font-size: 12px; font-weight: 600; color: var(--color-ink-black);">
+                🎯 Chọn chiến dịch đưa vào Báo cáo PDF
+              </span>
+              <span class="status-tag active" id="report-camp-selected-badge" style="font-size: 11px;">0/0 camp</span>
+            </div>
+            <div style="font-size: 11px; color: var(--color-warm-gray); margin-bottom: 8px;">
+              Dùng khi 1 tài khoản chạy nhiều Page/sản phẩm — chỉ tích các chiến dịch thuộc khách hàng cần xuất báo cáo.
+            </div>
+            <input type="search" id="report-camp-search" class="seline-input" style="padding: 5px 9px; font-size: 12px; margin-bottom: 7px;" placeholder="Tìm tên Page / chiến dịch (VD: Vách ngăn, Rèm tổ ong...)" oninput="renderReportCampaignSelector()" />
+            <div style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-bottom: 8px;">
+              <button type="button" class="btn-ghost btn-sm" style="height: 24px; padding: 0 8px; font-size: 11px;" onclick="selectReportCampaignsByPreset('active')">🟢 Chỉ đang hoạt động</button>
+              <button type="button" class="btn-ghost btn-sm" style="height: 24px; padding: 0 8px; font-size: 11px;" onclick="selectReportCampaignsByPreset('spend')">💰 Có chi tiêu</button>
+              <button type="button" class="btn-ghost btn-sm" style="height: 24px; padding: 0 8px; font-size: 11px;" onclick="selectReportCampaignsByPreset('all_visible')">✓ Chọn hết</button>
+              <button type="button" class="btn-ghost btn-sm" style="height: 24px; padding: 0 8px; font-size: 11px;" onclick="selectReportCampaignsByPreset('none_visible')">✕ Bỏ chọn</button>
+            </div>
+            <div id="report-campaigns-checklist" class="report-camp-checklist">
+              <!-- Populated dynamically by app.js -->
+            </div>
+          </div>
+
           <div style="margin: 18px 0 12px; padding-top: 14px; border-top: 1px solid var(--color-stone-border); display: flex; align-items: center; justify-content: space-between;">
             <span style="font-size: 13px; font-weight: 600; color: var(--color-ink-black);">
               Tổng quan &amp; nhận xét của Admin
@@ -799,6 +822,10 @@
 
           <div style="padding-top: 12px; border-top: 1px solid var(--color-stone-border); display: flex; flex-direction: column; gap: 9px;">
             <div style="font-size: 11.5px; font-weight: 600; color: var(--color-ink-black);">Cấu hình bảng trong bản in PDF:</div>
+            <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--color-ink-black); cursor: pointer;">
+              <input type="checkbox" id="toggle-pdf-active-only" checked onchange="onTogglePdfActiveOnly()" />
+              <span><strong>Chỉ hiện quảng cáo đang hoạt động</strong> (ẩn camp đang tắt)</span>
+            </label>
             <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--color-ink-black); cursor: pointer;">
               <input type="checkbox" id="toggle-pdf-extended-cols" onchange="renderReportPreview()" />
               <span>Hiển thị thêm cột <strong>Chiến dịch, CPC &amp; GMV</strong> ở Trang 1</span>
@@ -933,6 +960,10 @@
               <!-- Populated by app.js -->
             </div>
             <div style="display: flex; align-items: center; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--color-ink-black);">
+              <label style="display: inline-flex; align-items: center; gap: 5px; cursor: pointer;">
+                <input type="checkbox" id="batch-opt-active-only" checked onchange="renderBatchReportsView()" />
+                <span><strong>Chỉ hiện QC đang hoạt động</strong></span>
+              </label>
               <label style="display: inline-flex; align-items: center; gap: 5px; cursor: pointer;">
                 <input type="checkbox" id="batch-opt-extended-cols" onchange="updateBatchExportOptions()" />
                 <span>Thêm cột Chiến dịch/CPC/GMV</span>
@@ -1741,6 +1772,6 @@
   <!-- Toast notifications -->
   <div class="toast-container" id="toast-container"></div>
 
-  <script src="app.js?v=20261214_6"></script>
+  <script src="app.js?v=20261214_7"></script>
 </body>
 </html>

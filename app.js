@@ -23,9 +23,11 @@ const EMPTY_CLEAN_STATE = {
 let appState = JSON.parse(JSON.stringify(EMPTY_CLEAN_STATE));
 let currentProjectId = "";
 let monitorScope = "__ALL__"; // '__ALL__' for aggregate view across all projects, or a specific project.id
-let monitorActivityFilter = "all"; // 'all' (Full list camp) | 'active_only' (Chỉ camp đang hoạt động)
+let monitorActivityFilter = "active_only"; // default: chỉ hiện quảng cáo đang hoạt động ('active_only' | 'all')
 let currentBatchId = "";
 let currentBatchItemFilter = "all"; // 'all' | 'draft' | 'pending_approval' | 'approved'
+let expandedBatchCampPanels = new Set();
+let batchCampSearchMap = {};
 let currentAuthMode = "cookie";
 
 // Active table columns state
@@ -2954,19 +2956,163 @@ function generateAutoEvaluationObj(adGroups, totals) {
   return { ketQua, danhGia, toiUu };
 }
 
+function getReportSelectedAdGroups(adGroups, onlyActiveAds = true) {
+  return (adGroups || []).filter((g) => {
+    if (g.includeInReport === false) return false;
+    if (onlyActiveAds && !isActiveCampaignRow(g)) return false;
+    return true;
+  });
+}
+
+function getSingleReportOnlyActiveFlag() {
+  const el = document.getElementById("toggle-pdf-active-only");
+  return el ? el.checked : true;
+}
+
+function onTogglePdfActiveOnly() {
+  renderReportCampaignSelector();
+  renderReportPreview();
+}
+
+function renderReportCampaignSelector() {
+  const project = getCurrentProject();
+  const listEl = document.getElementById("report-campaigns-checklist");
+  const badgeEl = document.getElementById("report-camp-selected-badge");
+  if (!listEl) return;
+
+  if (!project || !(project.adGroups || []).length) {
+    if (badgeEl) badgeEl.textContent = "0/0 camp";
+    listEl.innerHTML = `<div style="padding: 10px; font-size: 11.5px; color: var(--color-warm-gray); text-align: center;">Chưa có chiến dịch nào trong dự án này.</div>`;
+    return;
+  }
+
+  const onlyActive = getSingleReportOnlyActiveFlag();
+  const allGroups = project.adGroups || [];
+  const selectedForPdf = getReportSelectedAdGroups(allGroups, onlyActive);
+  const query = (document.getElementById("report-camp-search")?.value || "").trim().toLowerCase();
+
+  if (badgeEl) {
+    badgeEl.textContent = `${selectedForPdf.length} in PDF / ${allGroups.length} tổng`;
+  }
+
+  // Sort active campaigns first, then by spend descending
+  const sorted = [...allGroups].sort((a, b) => {
+    const aAct = isActiveCampaignRow(a) ? 1 : 0;
+    const bAct = isActiveCampaignRow(b) ? 1 : 0;
+    if (aAct !== bAct) return bAct - aAct;
+    return (Number(b.spend) || 0) - (Number(a.spend) || 0);
+  });
+
+  const filtered = sorted.filter((g) => {
+    if (!query) return true;
+    const hay = `${g.campaignName || ""} ${g.name || ""}`.toLowerCase();
+    return hay.includes(query);
+  });
+
+  if (filtered.length === 0) {
+    listEl.innerHTML = `<div style="padding: 10px; font-size: 11.5px; color: var(--color-warm-gray); text-align: center;">Không tìm thấy chiến dịch khớp "${escapeHtml(query)}".</div>`;
+    return;
+  }
+
+  listEl.innerHTML = filtered
+    .map((g) => {
+      const isAct = isActiveCampaignRow(g);
+      const isChecked = g.includeInReport !== false;
+      const hiddenByActiveFilter = onlyActive && !isAct;
+      const willShowInPdf = isChecked && !hiddenByActiveFilter;
+      return `
+      <label class="report-camp-item ${willShowInPdf ? "selected" : ""}" style="${hiddenByActiveFilter ? "opacity: 0.58;" : ""}">
+        <div style="display: flex; align-items: flex-start; gap: 7px; min-width: 0; flex: 1;">
+          <input type="checkbox" ${isChecked ? "checked" : ""} onchange="toggleReportCampaign('${escapeHtml(g.id)}', this.checked)" style="margin-top: 2px;" />
+          <div style="min-width: 0;">
+            <div style="font-weight: 500; color: var(--color-ink-black); word-break: break-word;">
+              ${escapeHtml(g.name || g.campaignName || "—")}
+            </div>
+            <div style="font-size: 10.5px; color: ${isAct ? "var(--color-positive-green)" : "var(--color-warm-gray)"}; margin-top: 2px;">
+              ● ${escapeHtml(g.delivery || (isAct ? "Đang hoạt động" : "Đang tắt"))}${hiddenByActiveFilter ? " (đang ẩn vì bật lọc QC hoạt động)" : ""}
+            </div>
+          </div>
+        </div>
+        <div style="text-align: right; white-space: nowrap; flex-shrink: 0;">
+          <div style="font-weight: 600; color: var(--color-ink-black);">${fmtVN(g.spend)}đ</div>
+          <div style="font-size: 10.5px; color: var(--color-warm-gray);">${fmtVN(g.messages)} mess</div>
+        </div>
+      </label>
+    `;
+    })
+    .join("");
+}
+
+function toggleReportCampaign(agId, checked) {
+  const project = getCurrentProject();
+  if (!project) return;
+  const ag = (project.adGroups || []).find((g) => g.id === agId);
+  if (!ag) return;
+  ag.includeInReport = checked;
+  // If user manually ticks a paused campaign while active-only is ON, gently notify or turn off active-only so it shows up!
+  if (checked && !isActiveCampaignRow(ag) && getSingleReportOnlyActiveFlag()) {
+    const activeCb = document.getElementById("toggle-pdf-active-only");
+    if (activeCb) activeCb.checked = false;
+    showToast(`Đã bỏ lọc "Chỉ QC đang hoạt động" để hiển thị chiến dịch bạn vừa chọn trên PDF.`);
+  }
+  persistState();
+  renderReportCampaignSelector();
+  renderReportPreview();
+}
+
+function selectReportCampaignsByPreset(preset) {
+  const project = getCurrentProject();
+  if (!project) return;
+  const query = (document.getElementById("report-camp-search")?.value || "").trim().toLowerCase();
+  const activeCb = document.getElementById("toggle-pdf-active-only");
+
+  for (const g of project.adGroups || []) {
+    const hay = `${g.campaignName || ""} ${g.name || ""}`.toLowerCase();
+    const matchesSearch = !query || hay.includes(query);
+
+    if (preset === "active") {
+      g.includeInReport = isActiveCampaignRow(g);
+    } else if (preset === "spend") {
+      g.includeInReport = (Number(g.spend) || 0) > 0;
+    } else if (preset === "all_visible") {
+      if (matchesSearch) g.includeInReport = true;
+    } else if (preset === "none_visible") {
+      if (matchesSearch) g.includeInReport = false;
+    }
+  }
+
+  if (preset === "active" && activeCb) {
+    activeCb.checked = true;
+  } else if (preset === "spend" && activeCb) {
+    const hasPausedSpend = (project.adGroups || []).some((g) => (Number(g.spend) || 0) > 0 && !isActiveCampaignRow(g));
+    if (hasPausedSpend) activeCb.checked = false;
+  } else if (preset === "all_visible" && query && activeCb) {
+    // If searching a specific page name, let its matching campaigns appear even if paused
+    const hasPausedMatch = (project.adGroups || []).some(
+      (g) => `${g.campaignName || ""} ${g.name || ""}`.toLowerCase().includes(query) && !isActiveCampaignRow(g)
+    );
+    if (hasPausedMatch) activeCb.checked = false;
+  }
+
+  persistState();
+  renderReportCampaignSelector();
+  renderReportPreview();
+}
+
 function autoGenerateEvaluation() {
   const project = getCurrentProject();
   if (!project) {
     showToast("Chưa có dự án để tổng hợp nhận xét!");
     return;
   }
-  const totals = computeProjectTotals(project);
-  project.evaluation = generateAutoEvaluationObj(project.adGroups, totals);
+  const selected = getReportSelectedAdGroups(project.adGroups, getSingleReportOnlyActiveFlag());
+  const totals = computeTotalsFromAdGroups(selected);
+  project.evaluation = generateAutoEvaluationObj(selected, totals);
 
   loadProjectIntoEditor();
   renderReportPreview();
   persistState();
-  showToast("Đã tự động tổng hợp nhận xét từ bảng số liệu!");
+  showToast("Đã tự động tổng hợp nhận xét từ các chiến dịch đang chọn!");
 }
 
 // Reusable A4 HTML builder used by Single Preview, Batch Preview Modal, and Backend ZIP PDF Renderer
@@ -2974,18 +3120,40 @@ function buildReportA4SheetHtml(reportData, opts = {}) {
   const showExtendedCols = opts.showExtendedCols === true;
   const showPage2 = opts.showPage2 !== false;
   const showPage3 = opts.showPage3 !== false;
+  const onlyActiveAds = opts.onlyActiveAds !== false;
 
-  const adGroups = reportData.adGroups || [];
-  const dailyMetrics = reportData.dailyMetrics || [];
-  const totals = computeTotalsFromAdGroups(adGroups);
+  const allAdGroups = reportData.adGroups || [];
+  const selectedGroups = getReportSelectedAdGroups(allAdGroups, onlyActiveAds);
+  const selectedNameSet = new Set();
+  for (const g of selectedGroups) {
+    if (g.campaignName) selectedNameSet.add(String(g.campaignName).trim().toLowerCase());
+    if (g.name) selectedNameSet.add(String(g.name).trim().toLowerCase());
+  }
+
+  const dailyMetrics = (reportData.dailyMetrics || []).filter((d) => {
+    if (selectedGroups.length === 0) return false;
+    if (selectedGroups.length === allAdGroups.length) return true;
+    const cn = String(d.campaignName || "").trim().toLowerCase();
+    const nm = String(d.name || "").trim().toLowerCase();
+    return selectedNameSet.has(cn) || selectedNameSet.has(nm);
+  });
+
+  const totals = computeTotalsFromAdGroups(selectedGroups);
   const accLabel = reportData.accountName
     ? `${reportData.accountName} (${reportData.accountId || ""})`
     : reportData.accountId || "";
 
+  const emptyTableMsg =
+    allAdGroups.length === 0
+      ? "Chưa có nhóm quảng cáo nào trong kỳ này."
+      : onlyActiveAds
+      ? `Hiện có 0 quảng cáo đang hoạt động được chọn (tổng ${allAdGroups.length} chiến dịch). Bạn có thể bỏ tích "Chỉ hiện quảng cáo đang hoạt động" hoặc chọn chiến dịch ở cột bên trái.`
+      : "Chưa tích chọn chiến dịch nào ở khung Chọn chiến dịch bên trái.";
+
   const page1RowsHtml =
-    totals.groups.length === 0
-      ? `<tr><td colspan="${showExtendedCols ? 10 : 7}" style="text-align:center; padding: 16px; color:#666;">Chưa có nhóm quảng cáo nào trong kỳ này.</td></tr>`
-      : totals.groups
+    selectedGroups.length === 0
+      ? `<tr><td colspan="${showExtendedCols ? 10 : 7}" style="text-align:center; padding: 16px; color:#666;">${emptyTableMsg}</td></tr>`
+      : selectedGroups
           .map((g) => {
             const cprText = g.messages > 0 ? fmtVN(Math.round(g.spend / g.messages)) : "—";
             return `
@@ -3005,10 +3173,10 @@ function buildReportA4SheetHtml(reportData, opts = {}) {
           })
           .join("");
 
-  const page2RowsHtml = adGroups
+  const page2RowsHtml = selectedGroups
     .map((g) => {
       const cprText = g.messages > 0 ? `${fmtVN(Math.round(g.spend / g.messages))} ₫` : "—";
-      const isLive = g.status === "active";
+      const isLive = isActiveCampaignRow(g);
       return `
       <tr>
         <td style="text-align: center;">
@@ -3135,7 +3303,7 @@ function buildReportA4SheetHtml(reportData, opts = {}) {
         <div class="meta-manager-toolbar">
           <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
             <span class="meta-tab-badge">Chiến dịch</span>
-            <span class="meta-tab-badge" style="background:#e7f3ff; color:#1877f2;">Nhóm quảng cáo (${adGroups.length})</span>
+            <span class="meta-tab-badge" style="background:#e7f3ff; color:#1877f2;">Nhóm quảng cáo (${selectedGroups.length})</span>
             <span class="meta-tab-badge">Quảng cáo</span>
           </div>
           <div style="font-weight: 600; color: #1c1e21;">📅 ${escapeHtml(reportData.dateRange || "")}</div>
@@ -3174,7 +3342,7 @@ function buildReportA4SheetHtml(reportData, opts = {}) {
             <tr style="background: #f5f6f7; font-weight: 700;">
               <td></td>
               <td>Tổng cộng</td>
-              <td>Kết quả từ ${adGroups.length} nhóm quảng cáo</td>
+              <td>Kết quả từ ${selectedGroups.length} nhóm quảng cáo</td>
               <td></td>
               <td>${fmtVN(totals.messages)}</td>
               <td>${fmtVN(totals.cpr)} ₫</td>
@@ -3257,12 +3425,14 @@ function renderReportPreview() {
   }
 
   if (!sheet) return;
+  renderReportCampaignSelector();
   sheet.innerHTML = buildReportA4SheetHtml(
     {
       ...project,
       accountName: linkedAcc ? linkedAcc.name : project.accountId
     },
     {
+      onlyActiveAds: getSingleReportOnlyActiveFlag(),
       showExtendedCols: document.getElementById("toggle-pdf-extended-cols")?.checked === true,
       showPage2: document.getElementById("toggle-page2-meta")?.checked !== false,
       showPage3: document.getElementById("toggle-page3-daily")?.checked !== false
@@ -3618,7 +3788,8 @@ function openApproveExportModal() {
   }
 
   liveUpdatePreviewFromEditor();
-  const totals = computeProjectTotals(project);
+  const selectedForPdf = getReportSelectedAdGroups(project.adGroups, getSingleReportOnlyActiveFlag());
+  const totals = computeTotalsFromAdGroups(selectedForPdf);
   const acc = getAccountById(project.accountId);
 
   const summaryBox = document.getElementById("approve-summary-box");
@@ -3628,7 +3799,7 @@ function openApproveExportModal() {
         ? `${project.reportTime || ""} · ${formatIsoToVNDate(project.reportDate || "")}`
         : `${getLocalTimeHM()} · ${formatIsoToVNDate(getLocalIsoDate())}`;
     summaryBox.innerHTML = `
-      <div><strong>Dự án báo cáo:</strong> ${escapeHtml(project.name)}</div>
+      <div><strong>Dự án báo cáo:</strong> ${escapeHtml(project.name)} (${selectedForPdf.length} chiến dịch được chọn in PDF)</div>
       <div><strong>Tiêu đề PDF:</strong> ${escapeHtml(project.reportTitle)} (${escapeHtml(project.dateRange)})</div>
       <div><strong>Ngày &amp; Giờ lập báo cáo:</strong> ${escapeHtml(genInfo)}</div>
       <div><strong>Tài khoản Ads kết nối:</strong> ${escapeHtml(acc ? `${acc.name} (${acc.id})` : project.accountId)}</div>
@@ -4427,23 +4598,99 @@ function autoGenerateSingleBatchItemEval(itemId) {
   if (!batch) return;
   const item = (batch.items || []).find((i) => i.itemId === itemId);
   if (!item) return;
-  const totals = computeTotalsFromAdGroups(item.adGroups || []);
-  item.evaluation = generateAutoEvaluationObj(item.adGroups || [], totals);
+  const opts = getBatchExportOptions();
+  const selected = getReportSelectedAdGroups(item.adGroups || [], opts.onlyActiveAds);
+  const totals = computeTotalsFromAdGroups(selected);
+  item.totals = { ...totals };
+  item.evaluation = generateAutoEvaluationObj(selected, totals);
   persistState();
   renderBatchReportsView();
-  showToast(`Đã tự động gợi ý nhận xét cho dự án ${item.projectName}!`);
+  showToast(`Đã tự động gợi ý nhận xét cho dự án ${item.projectName} (${selected.length} camp đã chọn)!`);
 }
 
 function autoGenerateAllBatchEvaluations() {
   const batch = getActiveBatch();
   if (!batch) return;
+  const opts = getBatchExportOptions();
   for (const item of batch.items || []) {
-    const totals = computeTotalsFromAdGroups(item.adGroups || []);
-    item.evaluation = generateAutoEvaluationObj(item.adGroups || [], totals);
+    const selected = getReportSelectedAdGroups(item.adGroups || [], opts.onlyActiveAds);
+    const totals = computeTotalsFromAdGroups(selected);
+    item.totals = { ...totals };
+    item.evaluation = generateAutoEvaluationObj(selected, totals);
   }
   persistState();
   renderBatchReportsView();
   showToast(`Đã tự động gợi ý nhận xét cho tất cả ${(batch.items || []).length} dự án!`);
+}
+
+function toggleBatchItemCampPanel(itemId) {
+  if (expandedBatchCampPanels.has(itemId)) {
+    expandedBatchCampPanels.delete(itemId);
+  } else {
+    expandedBatchCampPanels.add(itemId);
+  }
+  renderBatchReportsView();
+}
+
+function onBatchItemCampSearch(itemId, query) {
+  batchCampSearchMap[itemId] = query;
+  renderBatchReportsView();
+  const inputEl = document.getElementById(`batch-camp-search-${itemId}`);
+  if (inputEl) {
+    inputEl.focus();
+    const len = inputEl.value.length;
+    inputEl.setSelectionRange(len, len);
+  }
+}
+
+function toggleBatchItemCampaign(itemId, agId, checked) {
+  const batch = getActiveBatch();
+  if (!batch) return;
+  const item = (batch.items || []).find((i) => i.itemId === itemId);
+  if (!item) return;
+  const ag = (item.adGroups || []).find((g) => g.id === agId);
+  if (!ag) return;
+  ag.includeInReport = checked;
+  const opts = getBatchExportOptions();
+  if (checked && !isActiveCampaignRow(ag) && opts.onlyActiveAds) {
+    const cb = document.getElementById("batch-opt-active-only");
+    if (cb) cb.checked = false;
+  }
+  const selected = getReportSelectedAdGroups(item.adGroups || [], getBatchExportOptions().onlyActiveAds);
+  item.totals = { ...computeTotalsFromAdGroups(selected) };
+  persistState();
+  renderBatchReportsView();
+}
+
+function selectBatchItemCampaignsPreset(itemId, preset) {
+  const batch = getActiveBatch();
+  if (!batch) return;
+  const item = (batch.items || []).find((i) => i.itemId === itemId);
+  if (!item) return;
+  const query = (batchCampSearchMap[itemId] || "").trim().toLowerCase();
+  const cb = document.getElementById("batch-opt-active-only");
+
+  for (const g of item.adGroups || []) {
+    const hay = `${g.campaignName || ""} ${g.name || ""}`.toLowerCase();
+    const matches = !query || hay.includes(query);
+    if (preset === "active") {
+      g.includeInReport = isActiveCampaignRow(g);
+    } else if (preset === "spend") {
+      g.includeInReport = (Number(g.spend) || 0) > 0;
+    } else if (preset === "all_visible") {
+      if (matches) g.includeInReport = true;
+    } else if (preset === "none_visible") {
+      if (matches) g.includeInReport = false;
+    }
+  }
+  if (preset === "spend" && cb) {
+    const hasPausedSpend = (item.adGroups || []).some((g) => (Number(g.spend) || 0) > 0 && !isActiveCampaignRow(g));
+    if (hasPausedSpend) cb.checked = false;
+  }
+  const selected = getReportSelectedAdGroups(item.adGroups || [], getBatchExportOptions().onlyActiveAds);
+  item.totals = { ...computeTotalsFromAdGroups(selected) };
+  persistState();
+  renderBatchReportsView();
 }
 
 function approveAllBatchItems() {
@@ -4467,6 +4714,7 @@ function updateBatchExportOptions() {
 
 function getBatchExportOptions() {
   return {
+    onlyActiveAds: document.getElementById("batch-opt-active-only")?.checked !== false,
     showExtendedCols: document.getElementById("batch-opt-extended-cols")?.checked === true,
     showPage2: document.getElementById("batch-opt-page2")?.checked !== false,
     showPage3: document.getElementById("batch-opt-page3")?.checked !== false
@@ -4534,22 +4782,26 @@ async function exportActiveBatchZip() {
   }
 
   const opts = getBatchExportOptions();
-  const payloadItems = approvedItems.map((item) => ({
-    projectId: item.projectId,
-    projectName: item.projectName,
-    accountId: item.accountId,
-    accountName: item.accountName,
-    reportTitle: item.reportTitle,
-    startDate: item.startDate,
-    endDate: item.endDate,
-    dateRange: item.dateRange,
-    reportDate: item.reportDate,
-    reportTime: item.reportTime,
-    status: item.status,
-    totals: item.totals,
-    evaluation: item.evaluation,
-    sheetHtml: buildReportA4SheetHtml(item, opts)
-  }));
+  const payloadItems = approvedItems.map((item) => {
+    const selected = getReportSelectedAdGroups(item.adGroups || [], opts.onlyActiveAds);
+    const liveTotals = computeTotalsFromAdGroups(selected);
+    return {
+      projectId: item.projectId,
+      projectName: item.projectName,
+      accountId: item.accountId,
+      accountName: item.accountName,
+      reportTitle: item.reportTitle,
+      startDate: item.startDate,
+      endDate: item.endDate,
+      dateRange: item.dateRange,
+      reportDate: item.reportDate,
+      reportTime: item.reportTime,
+      status: item.status,
+      totals: liveTotals,
+      evaluation: item.evaluation,
+      sheetHtml: buildReportA4SheetHtml(item, opts)
+    };
+  });
 
   try {
     const res = await fetch("/api/export-batch-zip", {
@@ -4782,11 +5034,71 @@ function renderBatchReportsView() {
       return;
     }
 
+    const batchOpts = getBatchExportOptions();
     itemsListEl.innerHTML = visibleItems
       .map((item, idx) => {
         const stMeta = getBatchStatusMeta(item.status);
-        const tot = item.totals || computeTotalsFromAdGroups(item.adGroups || []);
+        const allItemGroups = item.adGroups || [];
+        const selectedItemGroups = getReportSelectedAdGroups(allItemGroups, batchOpts.onlyActiveAds);
+        const tot = computeTotalsFromAdGroups(selectedItemGroups);
         const ev = item.evaluation || { ketQua: "", danhGia: "", toiUu: "" };
+        const isCampPanelOpen = expandedBatchCampPanels.has(item.itemId);
+        const searchQ = (batchCampSearchMap[item.itemId] || "").trim();
+        const searchQLow = searchQ.toLowerCase();
+
+        const campPanelHtml = isCampPanelOpen
+          ? (() => {
+              const sorted = [...allItemGroups].sort((a, b) => {
+                const aAct = isActiveCampaignRow(a) ? 1 : 0;
+                const bAct = isActiveCampaignRow(b) ? 1 : 0;
+                if (aAct !== bAct) return bAct - aAct;
+                return (Number(b.spend) || 0) - (Number(a.spend) || 0);
+              });
+              const filtered = sorted.filter((g) =>
+                !searchQLow ? true : `${g.campaignName || ""} ${g.name || ""}`.toLowerCase().includes(searchQLow)
+              );
+              const rowsHtml =
+                filtered.length === 0
+                  ? `<div style="padding: 8px; font-size: 11.5px; color: var(--color-warm-gray); text-align: center;">Không có chiến dịch khớp bộ lọc.</div>`
+                  : filtered
+                      .map((g) => {
+                        const isAct = isActiveCampaignRow(g);
+                        const isChecked = g.includeInReport !== false;
+                        const hiddenByAct = batchOpts.onlyActiveAds && !isAct;
+                        return `
+                        <label class="report-camp-item ${isChecked && !hiddenByAct ? "selected" : ""}" style="${hiddenByAct ? "opacity: 0.58;" : ""}">
+                          <div style="display: flex; align-items: flex-start; gap: 7px; flex: 1;">
+                            <input type="checkbox" ${isChecked ? "checked" : ""} onchange="toggleBatchItemCampaign('${escapeHtml(item.itemId)}', '${escapeHtml(g.id)}', this.checked)" style="margin-top: 2px;" />
+                            <div>
+                              <div style="font-weight: 500; color: var(--color-ink-black);">${escapeHtml(g.name || g.campaignName || "—")}</div>
+                              <div style="font-size: 10.5px; color: ${isAct ? "var(--color-positive-green)" : "var(--color-warm-gray)"};">● ${escapeHtml(g.delivery || (isAct ? "Đang hoạt động" : "Đang tắt"))}</div>
+                            </div>
+                          </div>
+                          <div style="text-align: right; white-space: nowrap;">
+                            <strong>${fmtVN(g.spend)}đ</strong> · <span style="color: var(--color-warm-gray);">${fmtVN(g.messages)} mess</span>
+                          </div>
+                        </label>
+                      `;
+                      })
+                      .join("");
+
+              return `
+              <div class="batch-camp-selector-panel">
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 8px;">
+                  <span style="font-size: 12px; font-weight: 600; color: var(--color-ink-black);">🎯 Tự chọn chiến dịch đưa vào file PDF của dự án ${escapeHtml(item.projectName)} (${selectedItemGroups.length}/${allItemGroups.length} camp)</span>
+                  <div style="display: flex; gap: 5px; flex-wrap: wrap;">
+                    <button type="button" class="btn-ghost btn-sm" style="height: 23px; padding: 0 8px; font-size: 11px;" onclick="selectBatchItemCampaignsPreset('${escapeHtml(item.itemId)}', 'active')">🟢 Chỉ đang chạy</button>
+                    <button type="button" class="btn-ghost btn-sm" style="height: 23px; padding: 0 8px; font-size: 11px;" onclick="selectBatchItemCampaignsPreset('${escapeHtml(item.itemId)}', 'spend')">💰 Có chi tiêu</button>
+                    <button type="button" class="btn-ghost btn-sm" style="height: 23px; padding: 0 8px; font-size: 11px;" onclick="selectBatchItemCampaignsPreset('${escapeHtml(item.itemId)}', 'all_visible')">✓ Chọn hết</button>
+                    <button type="button" class="btn-ghost btn-sm" style="height: 23px; padding: 0 8px; font-size: 11px;" onclick="selectBatchItemCampaignsPreset('${escapeHtml(item.itemId)}', 'none_visible')">✕ Bỏ chọn</button>
+                  </div>
+                </div>
+                <input type="search" id="batch-camp-search-${escapeHtml(item.itemId)}" class="seline-input" style="padding: 5px 9px; font-size: 12px; margin-bottom: 6px;" value="${escapeHtml(searchQ)}" placeholder="Tìm theo tên Page / sản phẩm / chiến dịch..." oninput="onBatchItemCampSearch('${escapeHtml(item.itemId)}', this.value)" />
+                <div class="report-camp-checklist" style="max-height: 170px;">${rowsHtml}</div>
+              </div>
+            `;
+            })()
+          : "";
 
         let actionBtnsHtml = "";
         if (item.status === "draft") {
@@ -4826,11 +5138,14 @@ function renderBatchReportsView() {
                 ${item.approvedAt ? `<span style="font-size: 11px; color: var(--color-positive-green);">Duyệt lúc ${escapeHtml(item.approvedAt)}</span>` : ""}
               </div>
               <div style="font-size: 12px; color: var(--color-warm-gray); margin-top: 4px;">
-                TK Ads: <strong>${escapeHtml(item.accountName)}</strong> (${escapeHtml(item.accountId)}) · Kỳ: <strong>${escapeHtml(item.dateRange)}</strong> · ${(item.adGroups || []).length} chiến dịch
+                TK Ads: <strong>${escapeHtml(item.accountName)}</strong> (${escapeHtml(item.accountId)}) · Kỳ: <strong>${escapeHtml(item.dateRange)}</strong> · Đang chọn in PDF: <strong>${selectedItemGroups.length}/${allItemGroups.length} chiến dịch</strong>
               </div>
             </div>
 
             <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+              <button type="button" class="btn-ghost btn-sm" onclick="toggleBatchItemCampPanel('${escapeHtml(item.itemId)}')">
+                🎯 Chọn chiến dịch (${selectedItemGroups.length}/${allItemGroups.length})
+              </button>
               <button type="button" class="btn-ghost btn-sm" onclick="openBatchItemPreviewModal('${escapeHtml(item.itemId)}')">
                 👁 Xem trước A4
               </button>
@@ -4840,6 +5155,8 @@ function renderBatchReportsView() {
               ${actionBtnsHtml}
             </div>
           </div>
+
+          ${campPanelHtml}
 
           <!-- Compact Metrics Bar -->
           <div class="batch-metrics-strip">

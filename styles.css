@@ -567,6 +567,57 @@ html, body {
   margin: 0 4px;
 }
 
+.report-camp-picker-box {
+  background: var(--color-stone-canvas);
+  border: 1px solid var(--color-stone-border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-top: 12px;
+}
+
+.report-camp-checklist {
+  max-height: 210px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  background: var(--color-pure-white);
+  border: 1px solid var(--color-stone-border);
+  border-radius: 8px;
+  padding: 6px;
+}
+
+.report-camp-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  font-size: 11.5px;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.report-camp-item:hover {
+  background: var(--color-stone-canvas);
+  border-color: var(--color-stone-border);
+}
+
+.report-camp-item.selected {
+  background: #f0f9ff;
+  border-color: #bae6fd;
+}
+
+.batch-camp-selector-panel {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--color-stone-canvas);
+  border: 1px solid var(--color-stone-border);
+}
+
 .scope-pill-meta {
   font-size: 11px;
   opacity: 0.78;
