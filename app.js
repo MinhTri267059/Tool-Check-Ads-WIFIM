@@ -1102,9 +1102,12 @@ async function syncSingleProjectData(project, opts = {}) {
   let syncErrorMsg = "";
 
   try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 18000);
     const res = await fetch("/api/sync-account", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      signal: ctrl.signal,
       body: JSON.stringify({
         projectId: project.id,
         accountId: linkedAcc.id,
@@ -1116,6 +1119,7 @@ async function syncSingleProjectData(project, opts = {}) {
         compareEndDate: cmpEndVal
       })
     });
+    clearTimeout(timer);
     if (res.ok) {
       const data = await res.json();
       if (data && data.ok && Array.isArray(data.campaigns)) {
@@ -1131,7 +1135,10 @@ async function syncSingleProjectData(project, opts = {}) {
       }
     }
   } catch (e) {
-    syncErrorMsg = "Không thể kết nối tới backend /api/sync-account.";
+    syncErrorMsg =
+      e && e.name === "AbortError"
+        ? `Quá thời gian chờ (18s) khi kết nối Facebook cho tài khoản ${linkedAcc.id}.`
+        : "Không thể kết nối tới backend /api/sync-account.";
   }
 
   // Only attempt browser-direct Graph API fallback when backend itself had a local network/DNS failure,
@@ -1267,7 +1274,11 @@ async function triggerManualDataSync() {
   if (labelEl) labelEl.textContent = formatDateTimeRangeLabel(startVal, startTimeVal, endVal, endTimeVal);
 
   const btn = document.getElementById("btn-manual-sync");
-  if (btn) btn.classList.add("spinning");
+  const origBtnHtml = btn ? btn.innerHTML : "";
+  if (btn) {
+    btn.classList.add("spinning");
+    btn.disabled = true;
+  }
 
   let okCount = 0;
   let lastError = "";
@@ -1276,7 +1287,11 @@ async function triggerManualDataSync() {
   let totalMsgSynced = 0;
   let lastTimeStr = "";
 
-  for (const proj of targets) {
+  for (let i = 0; i < targets.length; i++) {
+    const proj = targets[i];
+    if (btn) {
+      btn.innerHTML = `<span>⏳ Đang quét ${i + 1}/${targets.length}: ${escapeHtml(proj.name)}...</span>`;
+    }
     const res = await syncSingleProjectData(proj);
     if (res.ok) {
       okCount += 1;
@@ -1289,7 +1304,11 @@ async function triggerManualDataSync() {
     }
   }
 
-  if (btn) btn.classList.remove("spinning");
+  if (btn) {
+    btn.classList.remove("spinning");
+    btn.disabled = false;
+    btn.innerHTML = origBtnHtml;
+  }
 
   // Reset status filter if it hides synced rows
   const statusFilterEl = document.getElementById("table-status-filter");

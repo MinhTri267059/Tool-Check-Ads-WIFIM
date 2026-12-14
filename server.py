@@ -12,6 +12,8 @@ import subprocess
 import shutil
 import unicodedata
 from pathlib import Path
+import hashlib
+import time
 import urllib.request
 import urllib.parse
 import urllib.error
@@ -224,46 +226,41 @@ def sanitize_access_token(raw_token):
     return m.group(1) if m else s
 
 
+_COOKIE_TOKEN_CACHE = {}  # cookie_hash -> (timestamp, tokens_list, err_msg)
+_COOKIE_CACHE_TTL_SEC = 600
+
+
 def extract_all_tokens_from_cookie(act_id, cookie_str):
     """
-    Uses the provided Facebook Session Cookie to fetch multiple Meta Business / Ads Manager pages
-    and extract ALL unique EAA... access_token candidates, prioritizing EAAG... (Business Suite)
-    tokens which reliably work on Graph API v21.0 and avoid the 'Error loading application' block
-    affecting some EAABsbCS1iHg... Ads Manager client tokens.
+    Fast parallel extractor: fetches the 3 highest-yield Meta Business / Ads Manager pages
+    concurrently (5s timeout each) and caches results per Cookie for 10 minutes so syncing
+    multiple projects sharing a Cookie takes milliseconds instead of minutes.
     """
     if not cookie_str or not str(cookie_str).strip():
         return [], "Chưa có Cookie để trích xuất Token."
+
+    cookie_clean = cookie_str.strip()
+    cache_key = hashlib.sha256(cookie_clean.encode("utf-8", errors="ignore")).hexdigest()[:16]
+    cached = _COOKIE_TOKEN_CACHE.get(cache_key)
+    if cached and (time.time() - cached[0]) < _COOKIE_CACHE_TTL_SEC:
+        return list(cached[1]), cached[2]
 
     ctx = ssl.create_default_context()
     numeric_id = re.sub(r"[^0-9]", "", act_id)
     urls_to_try = [
         "https://business.facebook.com/content_management",
         "https://business.facebook.com/billing_hub/accounts",
-        f"https://business.facebook.com/adsmanager/manage/campaigns?act={numeric_id}",
         f"https://adsmanager.facebook.com/adsmanager/manage/campaigns?act={numeric_id}",
-        "https://business.facebook.com/settings/ad-accounts",
-        "https://adsmanager.facebook.com/adsmanager/manage/accounts",
     ]
     headers = {
         "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         "Accept-Language": "vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7",
-        "Cookie": cookie_str.strip(),
+        "Cookie": cookie_clean,
         "Sec-Fetch-Dest": "document",
         "Sec-Fetch-Mode": "navigate",
         "Sec-Fetch-Site": "none"
     }
-
-    found_tokens = []
-    seen = set()
-    last_err = ""
-    redirected_login = False
-
-    def add_tok(t):
-        clean = sanitize_access_token(t)
-        if clean and len(clean) >= 40 and clean not in seen:
-            seen.add(clean)
-            found_tokens.append(clean)
 
     patterns = [
         r'(EAAG[A-Za-z0-9]{40,})',
@@ -274,25 +271,43 @@ def extract_all_tokens_from_cookie(act_id, cookie_str):
         r'(EAA[A-Za-z0-9]{50,})',
     ]
 
-    for url in urls_to_try:
+    def fetch_one(url):
+        toks = []
+        err = ""
+        is_login = False
         try:
             req = urllib.request.Request(url, headers=headers)
-            with urllib.request.urlopen(req, timeout=10, context=ctx) as resp:
+            with urllib.request.urlopen(req, timeout=5, context=ctx) as resp:
                 final_url = (resp.geturl() or "").lower()
                 if "login" in final_url or "checkpoint" in final_url:
-                    redirected_login = True
-                    last_err = f"Cookie bị chuyển hướng tới trang đăng nhập/checkpoint ({resp.geturl()})"
-                    continue
+                    return [], f"Cookie bị chuyển hướng tới trang đăng nhập/checkpoint ({resp.geturl()})", True
                 html = resp.read().decode("utf-8", errors="ignore")
                 for pat in patterns:
                     for match in re.findall(pat, html):
-                        add_tok(match)
-                if any(t.startswith("EAAG") for t in found_tokens):
-                    break
+                        clean = sanitize_access_token(match)
+                        if clean and len(clean) >= 40:
+                            toks.append(clean)
         except urllib.error.URLError as e:
-            last_err = f"Lỗi kết nối mạng tới Facebook ({str(e)})"
+            err = f"Lỗi kết nối mạng tới Facebook ({str(e)})"
         except Exception as e:
-            last_err = str(e)
+            err = str(e)
+        return toks, err, is_login
+
+    found_tokens = []
+    seen = set()
+    last_err = ""
+    redirected_login = False
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        for toks, err, is_login in pool.map(fetch_one, urls_to_try):
+            if is_login:
+                redirected_login = True
+            if err:
+                last_err = err
+            for t in toks:
+                if t not in seen:
+                    seen.add(t)
+                    found_tokens.append(t)
 
     def token_priority(t):
         if t.startswith("EAAG"):
@@ -302,16 +317,22 @@ def extract_all_tokens_from_cookie(act_id, cookie_str):
         return 2
 
     found_tokens.sort(key=token_priority)
+    found_tokens = found_tokens[:5]
 
     if not found_tokens:
-        if redirected_login:
-            return [], last_err
-        return [], (
+        final_err = (
             last_err
-            or "Đã kết nối tới Facebook nhưng không tìm thấy khóa EAAG/EAAB Token tự động trong HTML "
-               "(Hãy lấy Token EAAG... tại business.facebook.com/content_management -> Ctrl+U -> tìm EAAG)."
+            if redirected_login
+            else (
+                last_err
+                or "Đã kết nối tới Facebook nhưng không tìm thấy khóa EAAG/EAAB Token tự động trong HTML "
+                   "(Hãy lấy Token EAAG... tại business.facebook.com/content_management -> Ctrl+U -> tìm EAAG)."
+            )
         )
+        _COOKIE_TOKEN_CACHE[cache_key] = (time.time(), [], final_err)
+        return [], final_err
 
+    _COOKIE_TOKEN_CACHE[cache_key] = (time.time(), found_tokens, None)
     return found_tokens, None
 
 
@@ -442,7 +463,7 @@ def fetch_live_meta_ads_data(project_id, act_id, cookie_str, access_token, start
                 hdrs["Cookie"] = cookie_clean
             try:
                 req = urllib.request.Request(graph_url, headers=hdrs)
-                with urllib.request.urlopen(req, timeout=14, context=ctx) as resp:
+                with urllib.request.urlopen(req, timeout=7, context=ctx) as resp:
                     return json.loads(resp.read().decode("utf-8")), None, use_cookie
             except urllib.error.HTTPError as e:
                 err_body = e.read().decode("utf-8", errors="ignore")
@@ -453,8 +474,12 @@ def fetch_live_meta_ads_data(project_id, act_id, cookie_str, access_token, start
                     last_error = f"Meta Graph API lỗi HTTP {e.code} (code {err_code}): {err_msg}"
                 except Exception:
                     last_error = f"Meta Graph API trả về lỗi HTTP {e.code}: {err_body[:240]}"
+                # If Meta explicitly says 'Error loading application', retrying with Cookie won't fix this token
+                if "error loading application" in last_error.lower():
+                    break
             except Exception as e:
                 last_error = f"Không thể kết nối tới Meta Graph API: {str(e)}"
+                break
         return None, last_error, False
 
     payload = None
@@ -475,7 +500,7 @@ def fetch_live_meta_ads_data(project_id, act_id, cookie_str, access_token, start
     if payload is None and cookie_clean:
         cookie_tokens, cookie_err = extract_all_tokens_from_cookie(act_id, cookie_clean)
         if cookie_tokens:
-            for cand_tok in cookie_tokens:
+            for cand_tok in cookie_tokens[:3]:
                 if cand_tok in tried_tokens:
                     continue
                 tried_tokens.add(cand_tok)
@@ -825,7 +850,8 @@ if __name__ == "__main__":
         no_proxy_opener.open(req, timeout=1)
     except Exception:
         pass
-    socketserver.TCPServer.allow_reuse_address = True
-    with socketserver.TCPServer(("", PORT), RequestHandler) as httpd:
-        print(f"Serving Seline Ads Monitor & Report Studio (SQLite DB) on http://localhost:{PORT}")
+    socketserver.ThreadingTCPServer.allow_reuse_address = True
+    socketserver.ThreadingTCPServer.daemon_threads = True
+    with socketserver.ThreadingTCPServer(("", PORT), RequestHandler) as httpd:
+        print(f"Serving Seline Ads Monitor & Report Studio (SQLite DB · Threaded) on http://localhost:{PORT}")
         httpd.serve_forever()
