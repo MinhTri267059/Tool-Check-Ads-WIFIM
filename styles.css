@@ -587,6 +587,15 @@ html, body {
   padding: 6px;
 }
 
+.report-camp-checklist > *,
+.tree-children > * {
+  flex-shrink: 0;
+}
+
+.report-camp-checklist {
+  min-height: 0;
+}
+
 .report-camp-item {
   display: flex;
   align-items: flex-start;
