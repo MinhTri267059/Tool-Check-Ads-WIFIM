@@ -5782,7 +5782,7 @@ function renderBatchReportsView() {
                   </button>
                 </div>
                 <input type="search" id="batch-camp-search-${escapeHtml(item.itemId)}" class="seline-input" style="padding: 5px 9px; font-size: 12px; margin-bottom: 6px;" value="${escapeHtml(searchQ)}" placeholder="Tìm theo tên Page / chiến dịch / nhóm QC / quảng cáo..." oninput="onBatchItemCampSearch('${escapeHtml(item.itemId)}', this.value)" />
-                <div class="report-camp-checklist" style="max-height: 260px;">${rowsHtml}</div>
+                <div class="report-camp-checklist">${rowsHtml}</div>
               </div>
             `;
             })()

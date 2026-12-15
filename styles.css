@@ -576,8 +576,8 @@ html, body {
 }
 
 .report-camp-checklist {
-  max-height: 210px;
-  overflow-y: auto;
+  max-height: none;
+  overflow-y: visible;
   display: flex;
   flex-direction: column;
   gap: 5px;
