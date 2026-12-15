@@ -1,14 +1,18 @@
+import io
+import json
 import os
 import sqlite3
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 WORKTREE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if WORKTREE_ROOT not in sys.path:
     sys.path.insert(0, WORKTREE_ROOT)
 
 import database
+import server
 
 
 class DatabaseThreeTierPersistenceTests(unittest.TestCase):
@@ -213,6 +217,227 @@ class DatabaseThreeTierPersistenceTests(unittest.TestCase):
         )
         self.assertEqual([c["spend"] for c in camps], [500000, 300000, 400000])
         self.assertEqual(len(daily), 3)
+
+
+class _FakeUrlResponse:
+    def __init__(self, payload):
+        self._raw = json.dumps(payload).encode("utf-8")
+
+    def read(self):
+        return self._raw
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        return False
+
+
+class ServerThreeTierSyncTests(unittest.TestCase):
+    def test_fetches_3tier_ads_metadata_insights_and_daily_metrics(self):
+        requested_urls = []
+
+        def fake_urlopen(req, timeout=7, context=None):
+            url = req.full_url if hasattr(req, "full_url") else str(req)
+            requested_urls.append(url)
+            if "/ads?" in url:
+                return _FakeUrlResponse({
+                    "data": [
+                        {
+                            "id": "ad_11",
+                            "name": "Video Cửa Lưới 01",
+                            "effective_status": "ACTIVE",
+                            "adset_id": "as_1",
+                            "campaign_id": "camp_1",
+                            "adset": {
+                                "id": "as_1",
+                                "name": "Nhóm 01 - HCM",
+                                "effective_status": "ACTIVE",
+                                "daily_budget": "300000"
+                            },
+                            "campaign": {
+                                "id": "camp_1",
+                                "name": "Mosfly Window HCM",
+                                "objective": "OUTCOME_ENGAGEMENT",
+                                "effective_status": "ACTIVE"
+                            }
+                        }
+                    ]
+                })
+            if "/insights?" in url and "level=ad" in url and "time_increment=1" in url:
+                return _FakeUrlResponse({
+                    "data": [
+                        {
+                            "ad_id": "ad_11",
+                            "ad_name": "Video Cửa Lưới 01",
+                            "adset_id": "as_1",
+                            "adset_name": "Nhóm 01 - HCM",
+                            "campaign_id": "camp_1",
+                            "campaign_name": "Mosfly Window HCM",
+                            "date_start": "2026-12-09",
+                            "spend": "216361",
+                            "impressions": "3295",
+                            "reach": "2242",
+                            "cpc": "2850",
+                            "actions": [
+                                {"action_type": "onsite_conversion.messaging_conversation_started_7d", "value": "2"},
+                                {"action_type": "post_engagement", "value": "253"}
+                            ]
+                        }
+                    ]
+                })
+            if "/insights?" in url and "level=ad" in url and "2026-12-07" in url:
+                return _FakeUrlResponse({
+                    "data": [
+                        {
+                            "ad_id": "ad_11",
+                            "ad_name": "Video Cửa Lưới 01",
+                            "adset_id": "as_1",
+                            "adset_name": "Nhóm 01 - HCM",
+                            "campaign_id": "camp_1",
+                            "campaign_name": "Mosfly Window HCM",
+                            "spend": "650000",
+                            "impressions": "9000",
+                            "reach": "6000",
+                            "cpc": "2800",
+                            "cpm": "72222",
+                            "ctr": "2.45",
+                            "actions": [
+                                {"action_type": "onsite_conversion.messaging_conversation_started_7d", "value": "12"},
+                                {"action_type": "post_engagement", "value": "610"}
+                            ]
+                        }
+                    ]
+                })
+            if "/insights?" in url and "level=ad" in url:
+                return _FakeUrlResponse({
+                    "data": [
+                        {
+                            "ad_id": "ad_11",
+                            "spend": "500000",
+                            "impressions": "7000",
+                            "reach": "5000",
+                            "actions": [
+                                {"action_type": "onsite_conversion.messaging_conversation_started_7d", "value": "9"}
+                            ]
+                        }
+                    ]
+                })
+            raise AssertionError(f"Unexpected URL: {url}")
+
+        with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+            res = server.fetch_live_meta_ads_data(
+                "p1", "act_123", "", "EAAG" + "A" * 50,
+                "2026-12-07", "2026-12-13", "2026-11-30", "2026-12-06"
+            )
+
+        self.assertTrue(res["ok"])
+        self.assertTrue(any("/ads?" in u for u in requested_urls))
+        self.assertTrue(any("level=ad" in u for u in requested_urls))
+        row = res["campaigns"][0]
+        self.assertEqual(row["adId"], "ad_11")
+        self.assertEqual(row["adName"], "Video Cửa Lưới 01")
+        self.assertEqual(row["adsetId"], "as_1")
+        self.assertEqual(row["adsetName"], "Nhóm 01 - HCM")
+        self.assertEqual(row["campaignId"], "camp_1")
+        self.assertEqual(row["campaignName"], "Mosfly Window HCM")
+        self.assertEqual(row["name"], "Video Cửa Lưới 01")
+        self.assertEqual(row["spend"], 650000)
+        self.assertEqual(row["prevSpend"], 500000)
+
+        drow = res["dailyMetrics"][0]
+        self.assertEqual(drow["adId"], "ad_11")
+        self.assertEqual(drow["adsetId"], "as_1")
+        self.assertEqual(drow["adsetName"], "Nhóm 01 - HCM")
+        self.assertEqual(drow["campaignName"], "Mosfly Window HCM")
+        self.assertEqual(drow["name"], "Video Cửa Lưới 01")
+
+    def test_ancestor_paused_and_abo_vs_cbo_budget_inheritance(self):
+        status_key, delivery, btype, bval = server.resolve_three_tier_status_and_budget({
+            "effective_status": "ACTIVE",
+            "adset": {"effective_status": "PAUSED", "daily_budget": "0", "lifetime_budget": "0"},
+            "campaign": {"effective_status": "ACTIVE", "daily_budget": "500000"}
+        })
+        self.assertEqual(status_key, "paused")
+        self.assertEqual(delivery, "Đang tắt")
+        self.assertEqual(btype, "CBO Hàng ngày")
+        self.assertEqual(bval, 500000)
+
+        s2, d2, bt2, bv2 = server.resolve_three_tier_status_and_budget({
+            "effective_status": "CAMPAIGN_PAUSED",
+            "adset": {"effective_status": "ACTIVE", "daily_budget": "250000"},
+            "campaign": {"effective_status": "PAUSED", "daily_budget": "900000"}
+        })
+        self.assertEqual(s2, "paused")
+        self.assertEqual(bt2, "Hàng ngày")
+        self.assertEqual(bv2, 250000)
+
+    def test_synthesizes_deleted_ad_with_spend_and_falls_back_to_adsets_when_no_ads(self):
+        # Case A: Insight returns an ad_id not listed in /ads
+        def fake_urlopen_archived(req, timeout=7, context=None):
+            url = req.full_url if hasattr(req, "full_url") else str(req)
+            if "/ads?" in url:
+                return _FakeUrlResponse({"data": []})
+            if "/insights?" in url and "time_increment=1" in url:
+                return _FakeUrlResponse({"data": []})
+            if "/insights?" in url and "2026-12-07" in url:
+                return _FakeUrlResponse({
+                    "data": [{
+                        "ad_id": "ad_deleted_99",
+                        "ad_name": "Bài đã xóa",
+                        "adset_id": "as_old",
+                        "adset_name": "Nhóm cũ",
+                        "campaign_id": "camp_old",
+                        "campaign_name": "Chiến dịch cũ",
+                        "spend": "250000",
+                        "impressions": "1500",
+                        "reach": "1200",
+                        "actions": [{"action_type": "post_engagement", "value": "30"}]
+                    }]
+                })
+            if "/insights?" in url:
+                return _FakeUrlResponse({"data": []})
+            raise AssertionError(f"Unexpected URL: {url}")
+
+        with patch("urllib.request.urlopen", side_effect=fake_urlopen_archived):
+            res = server.fetch_live_meta_ads_data(
+                "p1", "act_123", "", "EAAG" + "A" * 50,
+                "2026-12-07", "2026-12-13", "2026-11-30", "2026-12-06"
+            )
+        self.assertTrue(res["ok"])
+        self.assertEqual(len(res["campaigns"]), 1)
+        self.assertEqual(res["campaigns"][0]["adId"], "ad_deleted_99")
+        self.assertEqual(res["campaigns"][0]["spend"], 250000)
+
+        # Case B: Account has 0 ads and 0 insights, falls back to /adsets
+        def fake_urlopen_adsets_only(req, timeout=7, context=None):
+            url = req.full_url if hasattr(req, "full_url") else str(req)
+            if "/ads?" in url:
+                return _FakeUrlResponse({"data": []})
+            if "/insights?" in url:
+                return _FakeUrlResponse({"data": []})
+            if "/adsets?" in url:
+                return _FakeUrlResponse({
+                    "data": [{
+                        "id": "as_only_1",
+                        "name": "Nhóm Mới Tạo",
+                        "effective_status": "ACTIVE",
+                        "daily_budget": "150000",
+                        "campaign_id": "camp_new",
+                        "campaign": {"id": "camp_new", "name": "Camp Mới", "effective_status": "ACTIVE"}
+                    }]
+                })
+            raise AssertionError(f"Unexpected URL: {url}")
+
+        with patch("urllib.request.urlopen", side_effect=fake_urlopen_adsets_only):
+            res2 = server.fetch_live_meta_ads_data(
+                "p1", "act_123", "", "EAAG" + "A" * 50,
+                "2026-12-07", "2026-12-13", "2026-11-30", "2026-12-06"
+            )
+        self.assertTrue(res2["ok"])
+        self.assertEqual(len(res2["campaigns"]), 1)
+        self.assertEqual(res2["campaigns"][0]["adsetId"], "as_only_1")
+        self.assertEqual(res2["campaigns"][0]["adsetName"], "Nhóm Mới Tạo")
 
 
 if __name__ == "__main__":
