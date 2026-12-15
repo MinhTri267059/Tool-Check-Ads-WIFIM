@@ -88,14 +88,17 @@ def init_db():
                 FOREIGN KEY (account_id) REFERENCES ads_accounts(account_id) ON DELETE RESTRICT
             );
 
-            -- 5. Campaigns & AdGroups Current Period Metrics
+            -- 5. Campaigns, AdGroups & Child Ads Current Period Metrics
             CREATE TABLE IF NOT EXISTS campaigns (
                 row_id TEXT PRIMARY KEY,
                 project_id TEXT NOT NULL,
                 account_id TEXT NOT NULL,
                 campaign_id TEXT DEFAULT '',
                 campaign_name TEXT NOT NULL,
+                adset_id TEXT DEFAULT '',
                 adgroup_name TEXT NOT NULL,
+                ad_id TEXT DEFAULT '',
+                ad_name TEXT DEFAULT '',
                 objective TEXT DEFAULT '',
                 attribution_setting TEXT DEFAULT '7 ngày click hoặc 1 ngày xem',
                 result_type TEXT DEFAULT 'Kết quả chiến dịch',
@@ -131,7 +134,10 @@ def init_db():
                 account_id TEXT NOT NULL,
                 campaign_id TEXT DEFAULT '',
                 campaign_name TEXT NOT NULL,
+                adset_id TEXT DEFAULT '',
                 adgroup_name TEXT NOT NULL,
+                ad_id TEXT DEFAULT '',
+                ad_name TEXT DEFAULT '',
                 iso_date TEXT NOT NULL,
                 vn_date TEXT NOT NULL,
                 messages INTEGER DEFAULT 0,
@@ -145,7 +151,7 @@ def init_db():
                 cpc INTEGER DEFAULT 0,
                 cpm INTEGER DEFAULT 0,
                 ctr REAL DEFAULT 0,
-                UNIQUE(project_id, campaign_name, adgroup_name, iso_date),
+                UNIQUE(project_id, ad_id, adset_id, campaign_name, adgroup_name, ad_name, iso_date),
                 FOREIGN KEY (project_id) REFERENCES projects(project_id) ON DELETE CASCADE
             );
 
@@ -228,6 +234,78 @@ def init_db():
         for col_name, col_def in migrations:
             if col_name not in existing_proj_cols:
                 conn.execute(f"ALTER TABLE projects ADD COLUMN {col_name} {col_def}")
+
+        existing_camp_cols = {
+            row["name"] for row in conn.execute("PRAGMA table_info(campaigns)").fetchall()
+        }
+        for col_name, col_def in (
+            ("adset_id", "TEXT DEFAULT ''"),
+            ("ad_id", "TEXT DEFAULT ''"),
+            ("ad_name", "TEXT DEFAULT ''"),
+        ):
+            if col_name not in existing_camp_cols:
+                conn.execute(f"ALTER TABLE campaigns ADD COLUMN {col_name} {col_def}")
+
+        existing_daily_cols = {
+            row["name"] for row in conn.execute("PRAGMA table_info(campaign_daily_insights)").fetchall()
+        }
+        if "ad_id" not in existing_daily_cols:
+            # Rebuild table so the UNIQUE constraint expands to (ad_id, adset_id, campaign_name, adgroup_name, ad_name, iso_date)
+            conn.executescript(
+                """
+                CREATE TABLE campaign_daily_insights_v2 (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    project_id TEXT NOT NULL,
+                    account_id TEXT NOT NULL,
+                    campaign_id TEXT DEFAULT '',
+                    campaign_name TEXT NOT NULL,
+                    adset_id TEXT DEFAULT '',
+                    adgroup_name TEXT NOT NULL,
+                    ad_id TEXT DEFAULT '',
+                    ad_name TEXT DEFAULT '',
+                    iso_date TEXT NOT NULL,
+                    vn_date TEXT NOT NULL,
+                    messages INTEGER DEFAULT 0,
+                    orders INTEGER DEFAULT 0,
+                    gmv INTEGER DEFAULT 0,
+                    engagement INTEGER DEFAULT 0,
+                    impressions INTEGER DEFAULT 0,
+                    reach INTEGER DEFAULT 0,
+                    spend INTEGER DEFAULT 0,
+                    clicks INTEGER DEFAULT 0,
+                    cpc INTEGER DEFAULT 0,
+                    cpm INTEGER DEFAULT 0,
+                    ctr REAL DEFAULT 0,
+                    UNIQUE(project_id, ad_id, adset_id, campaign_name, adgroup_name, ad_name, iso_date),
+                    FOREIGN KEY (project_id) REFERENCES projects(project_id) ON DELETE CASCADE
+                );
+                INSERT INTO campaign_daily_insights_v2 (
+                    id, project_id, account_id, campaign_id, campaign_name,
+                    adset_id, adgroup_name, ad_id, ad_name, iso_date, vn_date,
+                    messages, orders, gmv, engagement, impressions, reach,
+                    spend, clicks, cpc, cpm, ctr
+                )
+                SELECT
+                    id, project_id, account_id, campaign_id, campaign_name,
+                    '', adgroup_name, '', '', iso_date, vn_date,
+                    messages, orders, gmv, engagement, impressions, reach,
+                    spend, clicks, cpc, cpm, ctr
+                FROM campaign_daily_insights;
+                DROP TABLE campaign_daily_insights;
+                ALTER TABLE campaign_daily_insights_v2 RENAME TO campaign_daily_insights;
+                CREATE INDEX IF NOT EXISTS idx_daily_insights_date
+                    ON campaign_daily_insights(project_id, iso_date);
+                CREATE INDEX IF NOT EXISTS idx_daily_insights_account_date
+                    ON campaign_daily_insights(account_id, iso_date);
+                """
+            )
+        else:
+            for col_name, col_def in (
+                ("adset_id", "TEXT DEFAULT ''"),
+                ("ad_name", "TEXT DEFAULT ''"),
+            ):
+                if col_name not in existing_daily_cols:
+                    conn.execute(f"ALTER TABLE campaign_daily_insights ADD COLUMN {col_name} {col_def}")
 
     # Automatically migrate existing ads_data.json if DB is empty and JSON exists
     migrate_legacy_json_if_needed()
@@ -322,11 +400,20 @@ def load_full_state_from_db():
             ).fetchall()
             ad_groups = []
             for c in c_rows:
+                c_keys = set(c.keys())
+                adset_id = (c["adset_id"] if "adset_id" in c_keys and c["adset_id"] else "")
+                ad_id = (c["ad_id"] if "ad_id" in c_keys and c["ad_id"] else "")
+                ad_name = (c["ad_name"] if "ad_name" in c_keys and c["ad_name"] else "")
+                adset_name = c["adgroup_name"] or ""
                 ad_groups.append({
                     "id": c["row_id"],
                     "campaignId": c["campaign_id"],
                     "campaignName": c["campaign_name"],
-                    "name": c["adgroup_name"],
+                    "adsetId": adset_id,
+                    "adsetName": adset_name,
+                    "adId": ad_id,
+                    "adName": ad_name,
+                    "name": ad_name or adset_name,
                     "objective": c["objective"],
                     "attributionSetting": c["attribution_setting"],
                     "resultType": c["result_type"],
@@ -363,11 +450,21 @@ def load_full_state_from_db():
             ).fetchall()
             daily_metrics = []
             for d in d_rows:
+                d_keys = set(d.keys())
+                d_adset_id = (d["adset_id"] if "adset_id" in d_keys and d["adset_id"] else "")
+                d_ad_id = (d["ad_id"] if "ad_id" in d_keys and d["ad_id"] else "")
+                d_ad_name = (d["ad_name"] if "ad_name" in d_keys and d["ad_name"] else "")
+                d_adset_name = d["adgroup_name"] or ""
                 daily_metrics.append({
                     "isoDate": d["iso_date"],
                     "date": d["vn_date"],
+                    "campaignId": d["campaign_id"] if "campaign_id" in d_keys and d["campaign_id"] else "",
                     "campaignName": d["campaign_name"],
-                    "name": d["adgroup_name"],
+                    "adsetId": d_adset_id,
+                    "adsetName": d_adset_name,
+                    "adId": d_ad_id,
+                    "adName": d_ad_name,
+                    "name": d_ad_name or d_adset_name,
                     "messages": d["messages"],
                     "orders": d["orders"],
                     "gmv": d["gmv"],
@@ -659,15 +756,19 @@ def sync_full_state_to_db(state):
             conn.execute("DELETE FROM campaigns WHERE project_id = ?", (pid,))
             for idx, c in enumerate(p.get("adGroups") or []):
                 row_id = c.get("id") or f"{pid}_camp_{idx}"
+                ad_id_val = str(c.get("adId") or "")
+                ad_name_val = str(c.get("adName") or (c.get("name", "") if ad_id_val else ""))
+                adset_name_val = str(c.get("adsetName") or c.get("name", ""))
                 conn.execute(
                     """
                     INSERT OR REPLACE INTO campaigns (
-                        row_id, project_id, account_id, campaign_id, campaign_name, adgroup_name,
+                        row_id, project_id, account_id, campaign_id, campaign_name,
+                        adset_id, adgroup_name, ad_id, ad_name,
                         objective, attribution_setting, result_type, budget_type, budget,
                         status, delivery, messages, orders, gmv, engagement, impressions, reach,
                         spend, prev_spend, prev_messages, prev_gmv, prev_engagement, prev_reach,
                         prev_impressions, cpm, ctr, cpc, include_in_report, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         row_id,
@@ -675,7 +776,10 @@ def sync_full_state_to_db(state):
                         acc_id,
                         c.get("campaignId", ""),
                         c.get("campaignName", ""),
-                        c.get("name", ""),
+                        str(c.get("adsetId") or ""),
+                        adset_name_val,
+                        ad_id_val,
+                        ad_name_val,
                         c.get("objective", ""),
                         c.get("attributionSetting", "7 ngày click hoặc 1 ngày xem"),
                         c.get("resultType", "Kết quả chiến dịch"),
@@ -714,19 +818,27 @@ def sync_full_state_to_db(state):
                         iso_d = f"2026-{parts[1].zfill(2)}-{parts[0].zfill(2)}"
                 if not iso_d:
                     iso_d = p.get("endDate", "2026-11-27")
+                d_ad_id = str(d.get("adId") or "")
+                d_ad_name = str(d.get("adName") or (d.get("name", "") if d_ad_id else ""))
+                d_adset_name = str(d.get("adsetName") or d.get("name", ""))
                 conn.execute(
                     """
                     INSERT OR REPLACE INTO campaign_daily_insights (
-                        project_id, account_id, campaign_name, adgroup_name,
+                        project_id, account_id, campaign_id, campaign_name,
+                        adset_id, adgroup_name, ad_id, ad_name,
                         iso_date, vn_date, messages, orders, gmv, engagement,
                         impressions, reach, spend, cpc
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         pid,
                         acc_id,
+                        str(d.get("campaignId") or ""),
                         d.get("campaignName", ""),
-                        d.get("name", ""),
+                        str(d.get("adsetId") or ""),
+                        d_adset_name,
+                        d_ad_id,
+                        d_ad_name,
                         iso_d,
                         vn_d or iso_d,
                         int(d.get("messages", 0) or 0),
@@ -861,12 +973,15 @@ def query_project_metrics_by_sql_window(project_id, start_date, end_date, cmp_st
         if fact_count == 0:
             return None, None
 
-        # Aggregate current window per campaign/adgroup
+        # Aggregate current window per finest grain (ad_id / adset_id / campaign / adgroup / ad_name)
         curr_rows = conn.execute(
             """
             SELECT
+                ad_id,
+                adset_id,
                 campaign_name,
                 adgroup_name,
+                ad_name,
                 SUM(messages) AS messages,
                 SUM(orders) AS orders,
                 SUM(gmv) AS gmv,
@@ -877,19 +992,28 @@ def query_project_metrics_by_sql_window(project_id, start_date, end_date, cmp_st
                 SUM(clicks) AS clicks
             FROM campaign_daily_insights
             WHERE project_id = ? AND iso_date BETWEEN ? AND ?
-            GROUP BY campaign_name, adgroup_name
+            GROUP BY ad_id, adset_id, campaign_name, adgroup_name, ad_name
             """,
             (project_id, start_date, end_date)
         ).fetchall()
 
-        curr_map = {(r["campaign_name"], r["adgroup_name"]): r for r in curr_rows}
+        curr_by_ad_id = {}
+        curr_by_key = {}
+        for r in curr_rows:
+            if r["ad_id"]:
+                curr_by_ad_id[r["ad_id"]] = r
+            curr_by_key[(r["adset_id"], r["campaign_name"], r["adgroup_name"], r["ad_name"])] = r
+            curr_by_key[(r["campaign_name"], r["adgroup_name"], r["ad_name"])] = r
 
-        # Aggregate comparison window per campaign/adgroup
+        # Aggregate comparison window per finest grain
         prev_rows = conn.execute(
             """
             SELECT
+                ad_id,
+                adset_id,
                 campaign_name,
                 adgroup_name,
+                ad_name,
                 SUM(messages) AS prev_messages,
                 SUM(gmv) AS prev_gmv,
                 SUM(engagement) AS prev_engagement,
@@ -898,11 +1022,17 @@ def query_project_metrics_by_sql_window(project_id, start_date, end_date, cmp_st
                 SUM(spend) AS prev_spend
             FROM campaign_daily_insights
             WHERE project_id = ? AND iso_date BETWEEN ? AND ?
-            GROUP BY campaign_name, adgroup_name
+            GROUP BY ad_id, adset_id, campaign_name, adgroup_name, ad_name
             """,
             (project_id, cmp_start, cmp_end)
         ).fetchall()
-        prev_map = {(r["campaign_name"], r["adgroup_name"]): r for r in prev_rows}
+        prev_by_ad_id = {}
+        prev_by_key = {}
+        for r in prev_rows:
+            if r["ad_id"]:
+                prev_by_ad_id[r["ad_id"]] = r
+            prev_by_key[(r["adset_id"], r["campaign_name"], r["adgroup_name"], r["ad_name"])] = r
+            prev_by_key[(r["campaign_name"], r["adgroup_name"], r["ad_name"])] = r
 
         # Update campaigns table with SQL-aggregated values
         base_camps = conn.execute(
@@ -912,9 +1042,22 @@ def query_project_metrics_by_sql_window(project_id, start_date, end_date, cmp_st
 
         updated_campaigns = []
         for c in base_camps:
-            key = (c["campaign_name"], c["adgroup_name"])
-            cr = curr_map.get(key)
-            pr = prev_map.get(key)
+            c_keys = set(c.keys())
+            c_adset_id = c["adset_id"] if "adset_id" in c_keys and c["adset_id"] else ""
+            c_ad_id = c["ad_id"] if "ad_id" in c_keys and c["ad_id"] else ""
+            c_ad_name = c["ad_name"] if "ad_name" in c_keys and c["ad_name"] else ""
+            c_adset_name = c["adgroup_name"] or ""
+
+            cr = (
+                (curr_by_ad_id.get(c_ad_id) if c_ad_id else None)
+                or curr_by_key.get((c_adset_id, c["campaign_name"], c_adset_name, c_ad_name))
+                or curr_by_key.get((c["campaign_name"], c_adset_name, c_ad_name))
+            )
+            pr = (
+                (prev_by_ad_id.get(c_ad_id) if c_ad_id else None)
+                or prev_by_key.get((c_adset_id, c["campaign_name"], c_adset_name, c_ad_name))
+                or prev_by_key.get((c["campaign_name"], c_adset_name, c_ad_name))
+            )
 
             spend = int(cr["spend"] or 0) if cr else 0
             messages = int(cr["messages"] or 0) if cr else 0
@@ -940,7 +1083,11 @@ def query_project_metrics_by_sql_window(project_id, start_date, end_date, cmp_st
                 "id": c["row_id"],
                 "campaignId": c["campaign_id"],
                 "campaignName": c["campaign_name"],
-                "name": c["adgroup_name"],
+                "adsetId": c_adset_id,
+                "adsetName": c_adset_name,
+                "adId": c_ad_id,
+                "adName": c_ad_name,
+                "name": c_ad_name or c_adset_name,
                 "objective": c["objective"],
                 "attributionSetting": c["attribution_setting"],
                 "resultType": c["result_type"],
@@ -976,12 +1123,23 @@ def query_project_metrics_by_sql_window(project_id, start_date, end_date, cmp_st
             (project_id, start_date, end_date)
         ).fetchall()
 
-        daily_list = [
-            {
+        daily_list = []
+        for d in daily_rows:
+            d_keys = set(d.keys())
+            d_adset_id = d["adset_id"] if "adset_id" in d_keys and d["adset_id"] else ""
+            d_ad_id = d["ad_id"] if "ad_id" in d_keys and d["ad_id"] else ""
+            d_ad_name = d["ad_name"] if "ad_name" in d_keys and d["ad_name"] else ""
+            d_adset_name = d["adgroup_name"] or ""
+            daily_list.append({
                 "isoDate": d["iso_date"],
                 "date": d["vn_date"],
+                "campaignId": d["campaign_id"] if "campaign_id" in d_keys and d["campaign_id"] else "",
                 "campaignName": d["campaign_name"],
-                "name": d["adgroup_name"],
+                "adsetId": d_adset_id,
+                "adsetName": d_adset_name,
+                "adId": d_ad_id,
+                "adName": d_ad_name,
+                "name": d_ad_name or d_adset_name,
                 "messages": d["messages"],
                 "orders": d["orders"],
                 "gmv": d["gmv"],
@@ -990,9 +1148,7 @@ def query_project_metrics_by_sql_window(project_id, start_date, end_date, cmp_st
                 "reach": d["reach"],
                 "spend": d["spend"],
                 "cpc": d["cpc"]
-            }
-            for d in daily_rows
-        ]
+            })
 
         return updated_campaigns, daily_list
 
