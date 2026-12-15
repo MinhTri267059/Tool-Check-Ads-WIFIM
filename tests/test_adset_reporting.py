@@ -440,5 +440,57 @@ class ServerThreeTierSyncTests(unittest.TestCase):
         self.assertEqual(res2["campaigns"][0]["adsetName"], "Nhóm Mới Tạo")
 
 
+class DemoSeedAndZipExportTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp_dir = tempfile.TemporaryDirectory()
+        self.orig_db_path = database.DB_PATH
+        self.orig_json_path = database.LEGACY_JSON_PATH
+        database.DB_PATH = os.path.join(self.tmp_dir.name, "seed_test.db")
+        database.LEGACY_JSON_PATH = os.path.join(self.tmp_dir.name, "legacy.json")
+
+    def tearDown(self):
+        database.DB_PATH = self.orig_db_path
+        database.LEGACY_JSON_PATH = self.orig_json_path
+        self.tmp_dir.cleanup()
+
+    def test_seed_builds_valid_3tier_state_and_zip_archive(self):
+        import zipfile
+        import seed_test_data
+
+        database.init_db()
+        state = seed_test_data.build_demo_state()
+        database.sync_full_state_to_db(state)
+        loaded = database.load_full_state_from_db()
+        proj = next(p for p in loaded["projects"] if p["name"] == "IZHOME")
+        self.assertGreater(len(proj["adGroups"]), 4)
+        for g in proj["adGroups"]:
+            self.assertTrue(g["adId"])
+            self.assertTrue(g["adsetName"])
+            self.assertTrue(g["campaignName"])
+        self.assertEqual(len({g["campaignName"] for g in proj["adGroups"]}), 2)
+        self.assertGreaterEqual(len(proj["dailyMetrics"]), 7)
+        self.assertTrue(loaded["batchReports"])
+
+        zip_bytes = seed_test_data.export_demo_zip_bytes(state, row_level="adset")
+        zf = zipfile.ZipFile(io.BytesIO(zip_bytes))
+        names = zf.namelist()
+        self.assertIn("00_TONG_HOP_BAO_CAO_HANG_LOAT.csv", names)
+        csv_text = zf.read("00_TONG_HOP_BAO_CAO_HANG_LOAT.csv").decode("utf-8-sig")
+        self.assertIn("IZHOME", csv_text)
+        self.assertIn(",1085000,", csv_text)  # (70k + 45k + 40k) * 7 days = 1,085,000 (excludes unchecked ad13 & ad21)
+        self.assertIn(",42,", csv_text)       # (3 + 2 + 1) * 7 days = 42 messages
+
+        izhome_files = [n for n in names if n.startswith("01_BAO_CAO_IZHOME")]
+        self.assertEqual(len(izhome_files), 1)
+        iz_bytes = zf.read(izhome_files[0])
+        if izhome_files[0].endswith(".pdf"):
+            self.assertTrue(iz_bytes.startswith(b"%PDF"))
+            self.assertGreater(len(iz_bytes), 5000)
+        else:
+            html = iz_bytes.decode("utf-8")
+            self.assertIn("Nhóm 01 - Tệp Nhà Phố HCM", html)
+            self.assertNotIn("Bài Test Cũ (Không đưa vào báo cáo)", html)
+
+
 if __name__ == "__main__":
     unittest.main()
