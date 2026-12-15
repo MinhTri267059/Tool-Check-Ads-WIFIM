@@ -28,6 +28,12 @@ let currentBatchId = "";
 let currentBatchItemFilter = "all"; // 'all' | 'draft' | 'pending_approval' | 'approved'
 let expandedBatchCampPanels = new Set();
 let batchCampSearchMap = {};
+let singleReportPickerMode = "tree"; // 'tree' | 'direct_ad'
+let expandedReportCampGroups = new Set();
+let expandedReportAdSetGroups = new Set();
+let batchPickerModeMap = {}; // itemId -> 'tree' | 'direct_ad'
+let expandedBatchCampGroupsMap = {}; // itemId -> Set
+let expandedBatchAdSetGroupsMap = {}; // itemId -> Set
 let currentAuthMode = "cookie";
 
 // Active table columns state
@@ -60,30 +66,39 @@ function parseMetaAdsExportText(rawText) {
     try {
       const obj = JSON.parse(text);
       const arr = Array.isArray(obj) ? obj : (obj.data || obj.campaigns || []);
-      return arr.map((item, idx) => ({
-        id: item.id || `csv_${Date.now()}_${idx}`,
-        campaignId: item.campaignId || item.id || "",
-        campaignName: item.campaignName || item.name || `Chiến dịch #${idx + 1}`,
-        name: item.name || item.adset_name || item.campaignName || `Nhóm QC #${idx + 1}`,
-        attributionSetting: item.attributionSetting || "7 ngày click hoặc 1 ngày xem",
-        resultType: item.resultType || "Kết quả chiến dịch",
-        budgetType: item.budgetType || "Hàng ngày",
-        budget: Number(item.budget) || 0,
-        status: item.status || "active",
-        delivery: item.delivery || "Đang hoạt động",
-        messages: Number(item.messages || item.results) || 0,
-        orders: Number(item.orders) || 0,
-        gmv: Number(item.gmv) || 0,
-        engagement: Number(item.engagement) || 0,
-        impressions: Number(item.impressions) || 0,
-        reach: Number(item.reach) || 0,
-        spend: Number(item.spend) || 0,
-        prevSpend: Number(item.prevSpend) || 0,
-        cpm: Number(item.cpm) || 0,
-        ctr: Number(item.ctr) || 0,
-        cpc: Number(item.cpc) || 0,
-        includeInReport: true
-      }));
+      return arr.map((item, idx) => {
+        const campName = item.campaignName || item.campaign_name || item.name || `Chiến dịch #${idx + 1}`;
+        const adsetName = item.adsetName || item.adset_name || item.name || campName;
+        const adName = item.adName || item.ad_name || (item.adId || item.ad_id ? item.name : "");
+        return {
+          id: item.id || `csv_${Date.now()}_${idx}`,
+          campaignId: item.campaignId || item.campaign_id || item.id || "",
+          campaignName: campName,
+          adsetId: item.adsetId || item.adset_id || "",
+          adsetName,
+          adId: item.adId || item.ad_id || "",
+          adName,
+          name: adName || adsetName || campName,
+          attributionSetting: item.attributionSetting || "7 ngày click hoặc 1 ngày xem",
+          resultType: item.resultType || "Kết quả chiến dịch",
+          budgetType: item.budgetType || "Hàng ngày",
+          budget: Number(item.budget) || 0,
+          status: item.status || "active",
+          delivery: item.delivery || "Đang hoạt động",
+          messages: Number(item.messages || item.results) || 0,
+          orders: Number(item.orders) || 0,
+          gmv: Number(item.gmv) || 0,
+          engagement: Number(item.engagement) || 0,
+          impressions: Number(item.impressions) || 0,
+          reach: Number(item.reach) || 0,
+          spend: Number(item.spend) || 0,
+          prevSpend: Number(item.prevSpend) || 0,
+          cpm: Number(item.cpm) || 0,
+          ctr: Number(item.ctr) || 0,
+          cpc: Number(item.cpc) || 0,
+          includeInReport: true
+        };
+      });
     } catch (_) {}
   }
 
@@ -116,6 +131,7 @@ function parseMetaAdsExportText(rawText) {
 
   const idxCamp = findCol(["tên chiến dịch", "campaign name", "chiến dịch"]);
   const idxAdSet = findCol(["tên nhóm quảng cáo", "ad set name", "nhóm quảng cáo"]);
+  const idxAd = findCol(["tên quảng cáo", "ad name", "quảng cáo"]);
   const idxDelivery = findCol(["phân phối", "delivery", "trạng thái"]);
   const idxResults = findCol(["kết quả", "results", "tin nhắn", "messaging"]);
   const idxReach = findCol(["người tiếp cận", "tiếp cận", "reach"]);
@@ -140,7 +156,8 @@ function parseMetaAdsExportText(rawText) {
     if (cols.length < 2) continue;
     const campName = (idxCamp >= 0 ? cols[idxCamp] : cols[0]) || "";
     const adsetName = (idxAdSet >= 0 ? cols[idxAdSet] : campName) || campName;
-    if (!campName && !adsetName) continue;
+    const adName = idxAd >= 0 && idxAd !== idxAdSet && idxAd !== idxCamp ? (cols[idxAd] || "") : "";
+    if (!campName && !adsetName && !adName) continue;
 
     const deliv = (idxDelivery >= 0 ? cols[idxDelivery] : "Đã đồng bộ") || "Đã đồng bộ";
     const spend = idxSpend >= 0 ? cleanNum(cols[idxSpend]) : 0;
@@ -165,7 +182,11 @@ function parseMetaAdsExportText(rawText) {
       id: `csv_${Date.now()}_${i}`,
       campaignId: `${i}`,
       campaignName: campName,
-      name: adsetName,
+      adsetId: "",
+      adsetName,
+      adId: "",
+      adName,
+      name: adName || adsetName,
       attributionSetting: "7 ngày click hoặc 1 ngày xem",
       resultType: "Kết quả từ file CSV Ads Manager",
       budgetType: "Ngân sách",
@@ -1068,11 +1089,13 @@ async function fetchMetaGraphDirectlyFromBrowser(actId, token, startVal, endVal,
   const currRange = JSON.stringify({ since: startVal, until: endVal });
   const cmpRange = JSON.stringify({ since: cmpStartVal, until: cmpEndVal });
   const fields =
-    `id,name,objective,effective_status,configured_status,daily_budget,lifetime_budget,` +
+    `id,name,effective_status,configured_status,adset_id,campaign_id,` +
+    `adset{id,name,effective_status,daily_budget,lifetime_budget},` +
+    `campaign{id,name,objective,effective_status,daily_budget,lifetime_budget},` +
     `insights.time_range(${currRange}){spend,impressions,reach,cpc,cpm,ctr,actions,action_values},` +
     `cmp_insights:insights.time_range(${cmpRange}){spend,impressions,reach,cpc,cpm,ctr,actions,action_values}`;
 
-  const url = `https://graph.facebook.com/v21.0/${encodeURIComponent(actId)}/campaigns?fields=${encodeURIComponent(fields)}&limit=150&access_token=${encodeURIComponent(cleanToken)}`;
+  const url = `https://graph.facebook.com/v21.0/${encodeURIComponent(actId)}/ads?fields=${encodeURIComponent(fields)}&limit=200&access_token=${encodeURIComponent(cleanToken)}`;
   const res = await fetch(url);
   if (!res.ok) {
     const errJson = await res.json().catch(() => ({}));
@@ -1101,19 +1124,31 @@ async function fetchMetaGraphDirectlyFromBrowser(actId, token, startVal, endVal,
     const cmpIns = item?.cmp_insights?.data?.[0] || {};
     const pCurr = extractActs(ins);
     const pCmp = extractActs(cmpIns);
-    const eff = item.effective_status || "PAUSED";
-    const statusKey = eff === "ACTIVE" ? "active" : (eff === "COMPLETED" || eff === "ARCHIVED" ? "completed" : "paused");
+    const adsetObj = item.adset || {};
+    const campObj = item.campaign || {};
+    const adEff = String(item.effective_status || "PAUSED").toUpperCase();
+    const adsetEff = String(adsetObj.effective_status || "ACTIVE").toUpperCase();
+    const campEff = String(campObj.effective_status || "ACTIVE").toUpperCase();
+    const isActiveAll = adEff === "ACTIVE" && adsetEff === "ACTIVE" && campEff === "ACTIVE";
+    const statusKey = isActiveAll ? "active" : (adEff === "COMPLETED" || adEff === "ARCHIVED" ? "completed" : "paused");
     const deliveryLabel = statusKey === "active" ? "Đang hoạt động" : (statusKey === "completed" ? "Đã hoàn tất" : "Đang tắt");
-    const lifeB = Math.round(Number(item.lifetime_budget) || 0);
-    const dailyB = Math.round(Number(item.daily_budget) || 0);
+    const lifeB = Math.round(Number(adsetObj.lifetime_budget) || Number(campObj.lifetime_budget) || 0);
+    const dailyB = Math.round(Number(adsetObj.daily_budget) || Number(campObj.daily_budget) || 0);
+    const adName = item.name || "";
+    const adsetName = adsetObj.name || "";
+    const campName = campObj.name || "";
     return {
-      id: `camp_${item.id}`,
-      campaignId: item.id,
-      campaignName: item.name || "",
-      name: item.name || "",
-      objective: item.objective || "",
+      id: `ad_${item.id}`,
+      campaignId: String(item.campaign_id || campObj.id || ""),
+      campaignName: campName,
+      adsetId: String(item.adset_id || adsetObj.id || ""),
+      adsetName,
+      adId: String(item.id || ""),
+      adName,
+      name: adName || adsetName || campName,
+      objective: campObj.objective || "",
       attributionSetting: "7 ngày click hoặc 1 ngày xem",
-      resultType: item.objective || "Kết quả chiến dịch",
+      resultType: campObj.objective || "Kết quả quảng cáo",
       budgetType: lifeB > 0 ? "Trọn đời" : (dailyB > 0 ? "Hàng ngày" : "Ngân sách nhóm QC"),
       budget: lifeB > 0 ? lifeB : dailyB,
       status: statusKey,
@@ -1734,7 +1769,11 @@ function renderMonitorDashboard() {
                 : ""
             }
             <td style="min-width: 210px; font-weight: 500; color: var(--color-ink-black);">
-              ${escapeHtml(ag.name || "—")}
+              ${
+                ag.adsetName && ag.adName && ag.adsetName !== ag.adName
+                  ? `<div style="font-size: 11px; color: var(--color-warm-gray); font-weight: 400;">📁 ${escapeHtml(ag.adsetName)}</div><div>📄 ${escapeHtml(ag.adName)}</div>`
+                  : escapeHtml(ag.name || "—")
+              }
             </td>
             ${
               visibleCols.attribution
@@ -2969,7 +3008,431 @@ function getSingleReportOnlyActiveFlag() {
   return el ? el.checked : true;
 }
 
+function getSingleReportRowLevel() {
+  const el = document.getElementById("toggle-pdf-row-level");
+  return el && el.value === "ad" ? "ad" : "adset";
+}
+
+function onChangeSingleReportRowLevel() {
+  renderReportPreview();
+}
+
 function onTogglePdfActiveOnly() {
+  renderReportCampaignSelector();
+  renderReportPreview();
+}
+
+function normKeyPart(val) {
+  return String(val || "").trim().toLowerCase();
+}
+
+function getAdItemCampaignKey(g) {
+  return String(g?.campaignId || g?.campaignName || "__NO_CAMP__");
+}
+
+function getAdItemAdSetKey(g) {
+  return `${getAdItemCampaignKey(g)}::${String(g?.adsetId || g?.adsetName || g?.name || "__NO_ADSET__")}`;
+}
+
+function getAdItemAdSetName(g) {
+  return String(g?.adsetName || g?.name || g?.campaignName || "—");
+}
+
+function getAdItemDisplayName(g) {
+  return String(g?.adName || g?.name || g?.adsetName || g?.campaignName || "—");
+}
+
+function buildThreeTierPickerTree(adGroups, searchQuery = "") {
+  const q = normKeyPart(searchQuery);
+  const campMap = new Map();
+
+  for (const g of adGroups || []) {
+    const cName = String(g.campaignName || "Chưa phân loại chiến dịch");
+    const cKey = getAdItemCampaignKey(g);
+    const asName = getAdItemAdSetName(g);
+    const asKey = getAdItemAdSetKey(g);
+    const adName = getAdItemDisplayName(g);
+
+    const campMatches = !q || normKeyPart(cName).includes(q);
+    const adsetMatches = !q || normKeyPart(asName).includes(q);
+    const adMatches = !q || normKeyPart(adName).includes(q);
+    if (!campMatches && !adsetMatches && !adMatches) continue;
+
+    if (!campMap.has(cKey)) {
+      campMap.set(cKey, {
+        campaignKey: cKey,
+        campaignName: cName,
+        adsetsMap: new Map(),
+        totalSpend: 0,
+        totalMessages: 0,
+        totalCount: 0,
+        checkedCount: 0,
+        hasActive: false,
+        autoExpand: false
+      });
+    }
+    const cNode = campMap.get(cKey);
+    if (!cNode.adsetsMap.has(asKey)) {
+      cNode.adsetsMap.set(asKey, {
+        adsetKey: asKey,
+        adsetName: asName,
+        ads: [],
+        totalSpend: 0,
+        totalMessages: 0,
+        totalCount: 0,
+        checkedCount: 0,
+        hasActive: false,
+        autoExpand: false
+      });
+    }
+    const asNode = cNode.adsetsMap.get(asKey);
+
+    const spendVal = Number(g.spend) || 0;
+    const msgVal = Number(g.messages) || 0;
+    const isChecked = g.includeInReport !== false;
+    const isAct = isActiveCampaignRow(g);
+
+    asNode.ads.push(g);
+    asNode.totalSpend += spendVal;
+    asNode.totalMessages += msgVal;
+    asNode.totalCount += 1;
+    if (isChecked) asNode.checkedCount += 1;
+    if (isAct) asNode.hasActive = true;
+    if (q && adMatches && !adsetMatches) asNode.autoExpand = true;
+
+    cNode.totalSpend += spendVal;
+    cNode.totalMessages += msgVal;
+    cNode.totalCount += 1;
+    if (isChecked) cNode.checkedCount += 1;
+    if (isAct) cNode.hasActive = true;
+    if (q && (adsetMatches || adMatches) && !campMatches) cNode.autoExpand = true;
+  }
+
+  const result = [];
+  for (const cNode of campMap.values()) {
+    const adsets = Array.from(cNode.adsetsMap.values()).map((asNode) => {
+      asNode.ads.sort((a, b) => {
+        const aAct = isActiveCampaignRow(a) ? 1 : 0;
+        const bAct = isActiveCampaignRow(b) ? 1 : 0;
+        if (aAct !== bAct) return bAct - aAct;
+        return (Number(b.spend) || 0) - (Number(a.spend) || 0);
+      });
+      const hasDistinctChildAds =
+        asNode.ads.length > 1 ||
+        asNode.ads.some((x) => Boolean(x.adId) || (x.adName && x.adName !== asNode.adsetName));
+      return {
+        ...asNode,
+        hasDistinctChildAds,
+        allChecked: asNode.totalCount > 0 && asNode.checkedCount === asNode.totalCount,
+        partiallyChecked: asNode.checkedCount > 0 && asNode.checkedCount < asNode.totalCount
+      };
+    });
+
+    adsets.sort((a, b) => {
+      if (a.hasActive !== b.hasActive) return a.hasActive ? -1 : 1;
+      return b.totalSpend - a.totalSpend;
+    });
+
+    result.push({
+      campaignKey: cNode.campaignKey,
+      campaignName: cNode.campaignName,
+      adsets,
+      totalSpend: cNode.totalSpend,
+      totalMessages: cNode.totalMessages,
+      totalCount: cNode.totalCount,
+      checkedCount: cNode.checkedCount,
+      hasActive: cNode.hasActive,
+      autoExpand: cNode.autoExpand,
+      allChecked: cNode.totalCount > 0 && cNode.checkedCount === cNode.totalCount,
+      partiallyChecked: cNode.checkedCount > 0 && cNode.checkedCount < cNode.totalCount
+    });
+  }
+
+  result.sort((a, b) => {
+    if (a.hasActive !== b.hasActive) return a.hasActive ? -1 : 1;
+    return b.totalSpend - a.totalSpend;
+  });
+
+  return result;
+}
+
+function buildPickerChecklistHtml(adGroups, opts) {
+  const {
+    mode = "tree",
+    onlyActive = true,
+    searchQuery = "",
+    expandedCampSet = new Set(),
+    expandedAdSetSet = new Set(),
+    onToggleItem,
+    onToggleCampGroup,
+    onToggleAdSetGroup,
+    onToggleExpandCamp,
+    onToggleExpandAdSet
+  } = opts;
+
+  if (!adGroups || adGroups.length === 0) {
+    return `<div style="padding: 10px; font-size: 11.5px; color: var(--color-warm-gray); text-align: center;">Chưa có dữ liệu chiến dịch / nhóm quảng cáo nào.</div>`;
+  }
+
+  const q = normKeyPart(searchQuery);
+
+  if (mode === "direct_ad") {
+    const sorted = [...adGroups].sort((a, b) => {
+      const aAct = isActiveCampaignRow(a) ? 1 : 0;
+      const bAct = isActiveCampaignRow(b) ? 1 : 0;
+      if (aAct !== bAct) return bAct - aAct;
+      return (Number(b.spend) || 0) - (Number(a.spend) || 0);
+    });
+    const filtered = sorted.filter((g) => {
+      if (!q) return true;
+      const hay = `${g.campaignName || ""} ${g.adsetName || ""} ${g.adName || ""} ${g.name || ""}`.toLowerCase();
+      return hay.includes(q);
+    });
+    if (filtered.length === 0) {
+      return `<div style="padding: 10px; font-size: 11.5px; color: var(--color-warm-gray); text-align: center;">Không tìm thấy quảng cáo khớp "${escapeHtml(searchQuery)}".</div>`;
+    }
+    return filtered
+      .map((g) => {
+        const isAct = isActiveCampaignRow(g);
+        const isChecked = g.includeInReport !== false;
+        const hiddenByAct = onlyActive && !isAct;
+        const label = getAdItemDisplayName(g);
+        const asName = getAdItemAdSetName(g);
+        const subMeta = `${g.campaignName ? `Chiến dịch: ${g.campaignName}` : ""}${asName && asName !== label ? ` · Nhóm: ${asName}` : ""}`;
+        return `
+        <label class="report-camp-item ${isChecked && !hiddenByAct ? "selected" : ""}" style="${hiddenByAct ? "opacity: 0.58;" : ""}">
+          <div style="display: flex; align-items: flex-start; gap: 7px; min-width: 0; flex: 1;">
+            <input type="checkbox" ${isChecked ? "checked" : ""} onchange="${onToggleItem}('${escapeHtml(g.id)}', this.checked)" style="margin-top: 2px;" />
+            <div style="min-width: 0;">
+              <div style="font-weight: 500; color: var(--color-ink-black); word-break: break-word;">📄 ${escapeHtml(label)}</div>
+              ${subMeta ? `<div style="font-size: 10.5px; color: var(--color-warm-gray); margin-top: 1px;">${escapeHtml(subMeta)}</div>` : ""}
+              <div style="font-size: 10.5px; color: ${isAct ? "var(--color-positive-green)" : "var(--color-warm-gray)"}; margin-top: 1px;">
+                ● ${escapeHtml(g.delivery || (isAct ? "Đang hoạt động" : "Đang tắt"))}${hiddenByAct ? " (đang ẩn vì bật lọc QC hoạt động)" : ""}
+              </div>
+            </div>
+          </div>
+          <div style="text-align: right; white-space: nowrap; flex-shrink: 0;">
+            <div style="font-weight: 600; color: var(--color-ink-black);">${fmtVN(g.spend)}đ</div>
+            <div style="font-size: 10.5px; color: var(--color-warm-gray);">${fmtVN(g.messages)} mess</div>
+          </div>
+        </label>
+      `;
+      })
+      .join("");
+  }
+
+  const tree = buildThreeTierPickerTree(adGroups, searchQuery);
+  if (tree.length === 0) {
+    return `<div style="padding: 10px; font-size: 11.5px; color: var(--color-warm-gray); text-align: center;">Không tìm thấy chiến dịch / nhóm quảng cáo khớp "${escapeHtml(searchQuery)}".</div>`;
+  }
+
+  return tree
+    .map((cNode) => {
+      const isCampExpanded = expandedCampSet.has(cNode.campaignKey) || cNode.autoExpand;
+      const campBtnLabel = isCampExpanded
+        ? `▾ Ẩn nhóm (${cNode.adsets.length})`
+        : `▸ Xem ${cNode.adsets.length} nhóm`;
+
+      const adsetsHtml = isCampExpanded
+        ? `<div class="tree-children">
+            ${cNode.adsets
+              .map((asNode) => {
+                const isAsExpanded = expandedAdSetSet.has(asNode.adsetKey) || asNode.autoExpand;
+                const asWillShow = asNode.checkedCount > 0 && (!onlyActive || asNode.hasActive);
+
+                if (!asNode.hasDistinctChildAds && asNode.ads.length === 1) {
+                  const g = asNode.ads[0];
+                  const isAct = isActiveCampaignRow(g);
+                  const isChecked = g.includeInReport !== false;
+                  const hiddenByAct = onlyActive && !isAct;
+                  return `
+                  <label class="report-camp-item ${isChecked && !hiddenByAct ? "selected" : ""}" style="${hiddenByAct ? "opacity: 0.58;" : ""}">
+                    <div style="display: flex; align-items: flex-start; gap: 7px; min-width: 0; flex: 1;">
+                      <input type="checkbox" ${isChecked ? "checked" : ""} onchange="${onToggleItem}('${escapeHtml(g.id)}', this.checked)" style="margin-top: 2px;" />
+                      <div style="min-width: 0;">
+                        <div style="font-weight: 500; color: var(--color-ink-black); word-break: break-word;">📁 ${escapeHtml(asNode.adsetName)}</div>
+                        <div style="font-size: 10.5px; color: ${isAct ? "var(--color-positive-green)" : "var(--color-warm-gray)"}; margin-top: 1px;">
+                          ● ${escapeHtml(g.delivery || (isAct ? "Đang hoạt động" : "Đang tắt"))}${hiddenByAct ? " (đang ẩn vì bật lọc QC hoạt động)" : ""}
+                        </div>
+                      </div>
+                    </div>
+                    <div style="text-align: right; white-space: nowrap; flex-shrink: 0;">
+                      <div style="font-weight: 600; color: var(--color-ink-black);">${fmtVN(g.spend)}đ</div>
+                      <div style="font-size: 10.5px; color: var(--color-warm-gray);">${fmtVN(g.messages)} mess</div>
+                    </div>
+                  </label>
+                  `;
+                }
+
+                const adBtnLabel = isAsExpanded
+                  ? `▾ Ẩn QC (${asNode.checkedCount}/${asNode.totalCount})`
+                  : `▸ Xem ${asNode.totalCount} QC (${asNode.checkedCount}/${asNode.totalCount})`;
+
+                const childAdsHtml = isAsExpanded
+                  ? `<div class="tree-ad-children">
+                      ${asNode.ads
+                        .map((g) => {
+                          const isAct = isActiveCampaignRow(g);
+                          const isChecked = g.includeInReport !== false;
+                          const hiddenByAct = onlyActive && !isAct;
+                          return `
+                          <label class="report-camp-item ${isChecked && !hiddenByAct ? "selected" : ""}" style="padding: 5px 7px; ${hiddenByAct ? "opacity: 0.58;" : ""}">
+                            <div style="display: flex; align-items: flex-start; gap: 6px; min-width: 0; flex: 1;">
+                              <input type="checkbox" ${isChecked ? "checked" : ""} onchange="${onToggleItem}('${escapeHtml(g.id)}', this.checked)" style="margin-top: 2px;" />
+                              <div style="min-width: 0;">
+                                <div style="font-weight: 500; color: var(--color-ink-black); word-break: break-word;">📄 ${escapeHtml(getAdItemDisplayName(g))}</div>
+                                <div style="font-size: 10px; color: ${isAct ? "var(--color-positive-green)" : "var(--color-warm-gray)"};">
+                                  ● ${escapeHtml(g.delivery || (isAct ? "Đang hoạt động" : "Đang tắt"))}${hiddenByAct ? " (đang ẩn)" : ""}
+                                </div>
+                              </div>
+                            </div>
+                            <div style="text-align: right; white-space: nowrap; flex-shrink: 0;">
+                              <div style="font-weight: 600; color: var(--color-ink-black);">${fmtVN(g.spend)}đ</div>
+                              <div style="font-size: 10px; color: var(--color-warm-gray);">${fmtVN(g.messages)} mess</div>
+                            </div>
+                          </label>
+                          `;
+                        })
+                        .join("")}
+                    </div>`
+                  : "";
+
+                return `
+                <div class="tree-adset-group ${asWillShow ? "selected" : ""}">
+                  <div class="tree-adset-header">
+                    <label class="tree-camp-left" style="cursor: pointer;">
+                      <input type="checkbox" ${asNode.allChecked ? "checked" : ""} ${asNode.partiallyChecked ? 'data-indeterminate="1"' : ""} onchange="${onToggleAdSetGroup}('${escapeHtml(asNode.adsetKey)}', this.checked)" style="margin-top: 2px;" />
+                      <div style="min-width: 0;">
+                        <div style="font-weight: 600; color: var(--color-ink-black); word-break: break-word;">📁 ${escapeHtml(asNode.adsetName)}</div>
+                        <div style="font-size: 10.5px; color: var(--color-warm-gray);">
+                          ${asNode.checkedCount}/${asNode.totalCount} quảng cáo · ${fmtVN(asNode.totalSpend)}đ · ${fmtVN(asNode.totalMessages)} mess
+                        </div>
+                      </div>
+                    </label>
+                    <button type="button" class="tree-expand-btn" onclick="${onToggleExpandAdSet}('${escapeHtml(asNode.adsetKey)}')">
+                      ${adBtnLabel}
+                    </button>
+                  </div>
+                  ${childAdsHtml}
+                </div>
+                `;
+              })
+              .join("")}
+           </div>`
+        : "";
+
+      return `
+      <div class="tree-camp-group">
+        <div class="tree-camp-header">
+          <label class="tree-camp-left" style="cursor: pointer;">
+            <input type="checkbox" ${cNode.allChecked ? "checked" : ""} ${cNode.partiallyChecked ? 'data-indeterminate="1"' : ""} onchange="${onToggleCampGroup}('${escapeHtml(cNode.campaignKey)}', this.checked)" style="margin-top: 2px;" />
+            <div style="min-width: 0;">
+              <div style="font-weight: 600; color: var(--color-ink-black); word-break: break-word;">📢 ${escapeHtml(cNode.campaignName)}</div>
+              <div style="font-size: 10.5px; color: var(--color-warm-gray);">
+                Chọn ${cNode.checkedCount}/${cNode.totalCount} mục · ${fmtVN(cNode.totalSpend)}đ · ${fmtVN(cNode.totalMessages)} mess
+              </div>
+            </div>
+          </label>
+          <button type="button" class="tree-expand-btn" onclick="${onToggleExpandCamp}('${escapeHtml(cNode.campaignKey)}')">
+            ${campBtnLabel}
+          </button>
+        </div>
+        ${adsetsHtml}
+      </div>
+      `;
+    })
+    .join("");
+}
+
+function applyIndeterminateCheckboxes(containerEl) {
+  if (!containerEl || typeof containerEl.querySelectorAll !== "function") return;
+  containerEl.querySelectorAll('input[type="checkbox"][data-indeterminate="1"]').forEach((cb) => {
+    cb.indeterminate = true;
+  });
+}
+
+function setSingleReportPickerMode(mode) {
+  singleReportPickerMode = mode === "direct_ad" ? "direct_ad" : "tree";
+  document.getElementById("report-mode-btn-tree")?.classList.toggle("active", singleReportPickerMode === "tree");
+  document.getElementById("report-mode-btn-direct_ad")?.classList.toggle("active", singleReportPickerMode === "direct_ad");
+  renderReportCampaignSelector();
+}
+
+function toggleExpandReportCampaignGroup(campKey) {
+  if (expandedReportCampGroups.has(campKey)) {
+    expandedReportCampGroups.delete(campKey);
+  } else {
+    expandedReportCampGroups.add(campKey);
+  }
+  renderReportCampaignSelector();
+}
+
+function toggleExpandReportAdSetGroup(adsetKey) {
+  if (expandedReportAdSetGroups.has(adsetKey)) {
+    expandedReportAdSetGroups.delete(adsetKey);
+  } else {
+    expandedReportAdSetGroups.add(adsetKey);
+  }
+  renderReportCampaignSelector();
+}
+
+function applyToggleToMatchingItems(adGroups, predicateFn, checked, onlyActiveCheckFn, turnOffOnlyActiveFn) {
+  let turnedOnPaused = false;
+  for (const g of adGroups || []) {
+    if (predicateFn(g)) {
+      g.includeInReport = checked;
+      if (checked && !isActiveCampaignRow(g)) turnedOnPaused = true;
+    }
+  }
+  if (turnedOnPaused && onlyActiveCheckFn()) {
+    turnOffOnlyActiveFn();
+  }
+}
+
+function toggleReportCampaignGroup(campKey, checked) {
+  const project = getCurrentProject();
+  if (!project) return;
+  const query = normKeyPart(document.getElementById("report-camp-search")?.value || "");
+  applyToggleToMatchingItems(
+    project.adGroups,
+    (g) => {
+      if (getAdItemCampaignKey(g) !== campKey) return false;
+      if (!query) return true;
+      return `${g.campaignName || ""} ${g.adsetName || ""} ${g.adName || ""} ${g.name || ""}`.toLowerCase().includes(query);
+    },
+    checked,
+    getSingleReportOnlyActiveFlag,
+    () => {
+      const activeCb = document.getElementById("toggle-pdf-active-only");
+      if (activeCb) activeCb.checked = false;
+      showToast(`Đã bỏ lọc "Chỉ QC đang hoạt động" để hiển thị các mục bạn vừa chọn trên PDF.`);
+    }
+  );
+  persistState();
+  renderReportCampaignSelector();
+  renderReportPreview();
+}
+
+function toggleReportAdSetGroup(adsetKey, checked) {
+  const project = getCurrentProject();
+  if (!project) return;
+  const query = normKeyPart(document.getElementById("report-camp-search")?.value || "");
+  applyToggleToMatchingItems(
+    project.adGroups,
+    (g) => {
+      if (getAdItemAdSetKey(g) !== adsetKey) return false;
+      if (!query) return true;
+      return `${g.campaignName || ""} ${g.adsetName || ""} ${g.adName || ""} ${g.name || ""}`.toLowerCase().includes(query);
+    },
+    checked,
+    getSingleReportOnlyActiveFlag,
+    () => {
+      const activeCb = document.getElementById("toggle-pdf-active-only");
+      if (activeCb) activeCb.checked = false;
+      showToast(`Đã bỏ lọc "Chỉ QC đang hoạt động" để hiển thị các mục bạn vừa chọn trên PDF.`);
+    }
+  );
+  persistState();
   renderReportCampaignSelector();
   renderReportPreview();
 }
@@ -2981,66 +3444,33 @@ function renderReportCampaignSelector() {
   if (!listEl) return;
 
   if (!project || !(project.adGroups || []).length) {
-    if (badgeEl) badgeEl.textContent = "0/0 camp";
-    listEl.innerHTML = `<div style="padding: 10px; font-size: 11.5px; color: var(--color-warm-gray); text-align: center;">Chưa có chiến dịch nào trong dự án này.</div>`;
+    if (badgeEl) badgeEl.textContent = "0/0 mục";
+    listEl.innerHTML = `<div style="padding: 10px; font-size: 11.5px; color: var(--color-warm-gray); text-align: center;">Chưa có chiến dịch / nhóm quảng cáo nào trong dự án này.</div>`;
     return;
   }
 
   const onlyActive = getSingleReportOnlyActiveFlag();
   const allGroups = project.adGroups || [];
   const selectedForPdf = getReportSelectedAdGroups(allGroups, onlyActive);
-  const query = (document.getElementById("report-camp-search")?.value || "").trim().toLowerCase();
+  const query = (document.getElementById("report-camp-search")?.value || "").trim();
 
   if (badgeEl) {
     badgeEl.textContent = `${selectedForPdf.length} in PDF / ${allGroups.length} tổng`;
   }
 
-  // Sort active campaigns first, then by spend descending
-  const sorted = [...allGroups].sort((a, b) => {
-    const aAct = isActiveCampaignRow(a) ? 1 : 0;
-    const bAct = isActiveCampaignRow(b) ? 1 : 0;
-    if (aAct !== bAct) return bAct - aAct;
-    return (Number(b.spend) || 0) - (Number(a.spend) || 0);
+  listEl.innerHTML = buildPickerChecklistHtml(allGroups, {
+    mode: singleReportPickerMode,
+    onlyActive,
+    searchQuery: query,
+    expandedCampSet: expandedReportCampGroups,
+    expandedAdSetSet: expandedReportAdSetGroups,
+    onToggleItem: "toggleReportCampaign",
+    onToggleCampGroup: "toggleReportCampaignGroup",
+    onToggleAdSetGroup: "toggleReportAdSetGroup",
+    onToggleExpandCamp: "toggleExpandReportCampaignGroup",
+    onToggleExpandAdSet: "toggleExpandReportAdSetGroup"
   });
-
-  const filtered = sorted.filter((g) => {
-    if (!query) return true;
-    const hay = `${g.campaignName || ""} ${g.name || ""}`.toLowerCase();
-    return hay.includes(query);
-  });
-
-  if (filtered.length === 0) {
-    listEl.innerHTML = `<div style="padding: 10px; font-size: 11.5px; color: var(--color-warm-gray); text-align: center;">Không tìm thấy chiến dịch khớp "${escapeHtml(query)}".</div>`;
-    return;
-  }
-
-  listEl.innerHTML = filtered
-    .map((g) => {
-      const isAct = isActiveCampaignRow(g);
-      const isChecked = g.includeInReport !== false;
-      const hiddenByActiveFilter = onlyActive && !isAct;
-      const willShowInPdf = isChecked && !hiddenByActiveFilter;
-      return `
-      <label class="report-camp-item ${willShowInPdf ? "selected" : ""}" style="${hiddenByActiveFilter ? "opacity: 0.58;" : ""}">
-        <div style="display: flex; align-items: flex-start; gap: 7px; min-width: 0; flex: 1;">
-          <input type="checkbox" ${isChecked ? "checked" : ""} onchange="toggleReportCampaign('${escapeHtml(g.id)}', this.checked)" style="margin-top: 2px;" />
-          <div style="min-width: 0;">
-            <div style="font-weight: 500; color: var(--color-ink-black); word-break: break-word;">
-              ${escapeHtml(g.name || g.campaignName || "—")}
-            </div>
-            <div style="font-size: 10.5px; color: ${isAct ? "var(--color-positive-green)" : "var(--color-warm-gray)"}; margin-top: 2px;">
-              ● ${escapeHtml(g.delivery || (isAct ? "Đang hoạt động" : "Đang tắt"))}${hiddenByActiveFilter ? " (đang ẩn vì bật lọc QC hoạt động)" : ""}
-            </div>
-          </div>
-        </div>
-        <div style="text-align: right; white-space: nowrap; flex-shrink: 0;">
-          <div style="font-weight: 600; color: var(--color-ink-black);">${fmtVN(g.spend)}đ</div>
-          <div style="font-size: 10.5px; color: var(--color-warm-gray);">${fmtVN(g.messages)} mess</div>
-        </div>
-      </label>
-    `;
-    })
-    .join("");
+  applyIndeterminateCheckboxes(listEl);
 }
 
 function toggleReportCampaign(agId, checked) {
@@ -3049,11 +3479,10 @@ function toggleReportCampaign(agId, checked) {
   const ag = (project.adGroups || []).find((g) => g.id === agId);
   if (!ag) return;
   ag.includeInReport = checked;
-  // If user manually ticks a paused campaign while active-only is ON, gently notify or turn off active-only so it shows up!
   if (checked && !isActiveCampaignRow(ag) && getSingleReportOnlyActiveFlag()) {
     const activeCb = document.getElementById("toggle-pdf-active-only");
     if (activeCb) activeCb.checked = false;
-    showToast(`Đã bỏ lọc "Chỉ QC đang hoạt động" để hiển thị chiến dịch bạn vừa chọn trên PDF.`);
+    showToast(`Đã bỏ lọc "Chỉ QC đang hoạt động" để hiển thị mục bạn vừa chọn trên PDF.`);
   }
   persistState();
   renderReportCampaignSelector();
@@ -3067,7 +3496,7 @@ function selectReportCampaignsByPreset(preset) {
   const activeCb = document.getElementById("toggle-pdf-active-only");
 
   for (const g of project.adGroups || []) {
-    const hay = `${g.campaignName || ""} ${g.name || ""}`.toLowerCase();
+    const hay = `${g.campaignName || ""} ${g.adsetName || ""} ${g.adName || ""} ${g.name || ""}`.toLowerCase();
     const matchesSearch = !query || hay.includes(query);
 
     if (preset === "active") {
@@ -3087,9 +3516,8 @@ function selectReportCampaignsByPreset(preset) {
     const hasPausedSpend = (project.adGroups || []).some((g) => (Number(g.spend) || 0) > 0 && !isActiveCampaignRow(g));
     if (hasPausedSpend) activeCb.checked = false;
   } else if (preset === "all_visible" && query && activeCb) {
-    // If searching a specific page name, let its matching campaigns appear even if paused
     const hasPausedMatch = (project.adGroups || []).some(
-      (g) => `${g.campaignName || ""} ${g.name || ""}`.toLowerCase().includes(query) && !isActiveCampaignRow(g)
+      (g) => `${g.campaignName || ""} ${g.adsetName || ""} ${g.adName || ""} ${g.name || ""}`.toLowerCase().includes(query) && !isActiveCampaignRow(g)
     );
     if (hasPausedMatch) activeCb.checked = false;
   }
@@ -3105,14 +3533,198 @@ function autoGenerateEvaluation() {
     showToast("Chưa có dự án để tổng hợp nhận xét!");
     return;
   }
-  const selected = getReportSelectedAdGroups(project.adGroups, getSingleReportOnlyActiveFlag());
-  const totals = computeTotalsFromAdGroups(selected);
-  project.evaluation = generateAutoEvaluationObj(selected, totals);
+  const prep = prepareReportRowsAndDaily(project, {
+    onlyActiveAds: getSingleReportOnlyActiveFlag(),
+    reportRowLevel: getSingleReportRowLevel()
+  });
+  project.evaluation = generateAutoEvaluationObj(prep.rows, prep.totals);
 
   loadProjectIntoEditor();
   renderReportPreview();
   persistState();
-  showToast("Đã tự động tổng hợp nhận xét từ các chiến dịch đang chọn!");
+  showToast("Đã tự động tổng hợp nhận xét từ các nhóm / quảng cáo đang chọn!");
+}
+
+function computeDerivedAggMetrics(target, weightedClicks) {
+  const spend = Number(target.spend) || 0;
+  const imp = Number(target.impressions) || 0;
+  const eng = Number(target.engagement) || 0;
+  target.cpm = imp > 0 ? Math.round((spend / imp) * 1000) : 0;
+  target.cpc = weightedClicks > 0 ? Math.round(spend / weightedClicks) : (eng > 0 ? Math.round(spend / eng) : 0);
+  target.ctr = imp > 0 && weightedClicks > 0 ? Number(((weightedClicks / imp) * 100).toFixed(2)) : 0;
+}
+
+function prepareReportRowsAndDaily(reportData, opts = {}) {
+  const onlyActiveAds = opts.onlyActiveAds !== false;
+  const rowLevel = opts.reportRowLevel === "ad" ? "ad" : "adset";
+
+  const allAdGroups = reportData.adGroups || [];
+  const selectedLeafItems = getReportSelectedAdGroups(allAdGroups, onlyActiveAds);
+  const totals = computeTotalsFromAdGroups(selectedLeafItems);
+
+  // Build exact matching sets for daily rows so unselected sibling ads or same-named adsets in other campaigns NEVER leak
+  const selectedAdIdSet = new Set();
+  const selectedThreeTierKeySet = new Set();
+  const selectedTwoTierKeySet = new Set();
+  const selectedLegacyNameSet = new Set();
+
+  for (const g of selectedLeafItems) {
+    if (g.adId) {
+      selectedAdIdSet.add(String(g.adId).trim());
+    }
+    const cNorm = normKeyPart(g.campaignName);
+    const asNorm = normKeyPart(getAdItemAdSetName(g));
+    const adNorm = normKeyPart(getAdItemDisplayName(g));
+    selectedThreeTierKeySet.add(`${cNorm}||${asNorm}||${adNorm}`);
+    selectedTwoTierKeySet.add(`${cNorm}||${adNorm}`);
+    if (!cNorm) {
+      selectedLegacyNameSet.add(adNorm);
+    }
+  }
+
+  const matchedDaily = (reportData.dailyMetrics || []).filter((d) => {
+    if (selectedLeafItems.length === 0) return false;
+    if (d.adId) {
+      return selectedAdIdSet.has(String(d.adId).trim());
+    }
+    const dc = normKeyPart(d.campaignName);
+    const das = normKeyPart(d.adsetName || d.name);
+    const dad = normKeyPart(d.adName || d.name);
+    if (dc && das && dad && selectedThreeTierKeySet.has(`${dc}||${das}||${dad}`)) {
+      return true;
+    }
+    if (dc && dad && selectedTwoTierKeySet.has(`${dc}||${dad}`)) {
+      return true;
+    }
+    if (!dc && dad && selectedLegacyNameSet.has(dad)) {
+      return true;
+    }
+    return false;
+  });
+
+  if (rowLevel === "ad") {
+    const rows = selectedLeafItems.map((g) => ({
+      ...g,
+      name: getAdItemDisplayName(g)
+    }));
+    const dailyRows = matchedDaily.map((d) => ({
+      ...d,
+      name: d.adName || d.name || d.adsetName || ""
+    }));
+    return {
+      rows,
+      dailyRows,
+      totals,
+      selectedLeafCount: selectedLeafItems.length,
+      totalRawCount: allAdGroups.length,
+      rowLevel
+    };
+  }
+
+  // Roll up selected leaf items by Ad Set
+  const adsetMap = new Map();
+  for (const g of selectedLeafItems) {
+    const asName = getAdItemAdSetName(g);
+    const asKey = `${normKeyPart(g.campaignName)}||${String(g.adsetId || "")}||${normKeyPart(asName)}`;
+    if (!adsetMap.has(asKey)) {
+      adsetMap.set(asKey, {
+        id: g.adsetId ? `adset_${g.adsetId}` : g.id,
+        campaignId: g.campaignId || "",
+        campaignName: g.campaignName || "",
+        adsetId: g.adsetId || "",
+        adsetName: asName,
+        name: asName,
+        status: g.status || "paused",
+        delivery: g.delivery || "Đang tắt",
+        messages: 0,
+        orders: 0,
+        gmv: 0,
+        engagement: 0,
+        impressions: 0,
+        reach: 0,
+        spend: 0,
+        _clicks: 0
+      });
+    }
+    const entry = adsetMap.get(asKey);
+    const s = Number(g.spend) || 0;
+    const cpcVal = Number(g.cpc) || 0;
+    if (isActiveCampaignRow(g)) {
+      entry.status = "active";
+      entry.delivery = "Đang hoạt động";
+    }
+    entry.messages += Number(g.messages) || 0;
+    entry.orders += Number(g.orders) || 0;
+    entry.gmv += Number(g.gmv) || 0;
+    entry.engagement += Number(g.engagement) || 0;
+    entry.impressions += Number(g.impressions) || 0;
+    entry.reach += Number(g.reach) || 0;
+    entry.spend += s;
+    if (cpcVal > 0 && s > 0) {
+      entry._clicks += s / cpcVal;
+    }
+  }
+
+  const rolledRows = Array.from(adsetMap.values()).map((r) => {
+    computeDerivedAggMetrics(r, r._clicks);
+    delete r._clicks;
+    return r;
+  });
+
+  // Roll up matched daily rows by (date, campaignName, adsetId, adsetName)
+  const dailyMap = new Map();
+  for (const d of matchedDaily) {
+    const dAsName = String(d.adsetName || d.name || d.campaignName || "—");
+    const dDateKey = d.isoDate || d.date || "";
+    const dKey = `${dDateKey}||${normKeyPart(d.campaignName)}||${String(d.adsetId || "")}||${normKeyPart(dAsName)}`;
+    if (!dailyMap.has(dKey)) {
+      dailyMap.set(dKey, {
+        isoDate: d.isoDate || "",
+        date: d.date || "",
+        campaignId: d.campaignId || "",
+        campaignName: d.campaignName || "",
+        adsetId: d.adsetId || "",
+        adsetName: dAsName,
+        name: dAsName,
+        messages: 0,
+        orders: 0,
+        gmv: 0,
+        engagement: 0,
+        impressions: 0,
+        reach: 0,
+        spend: 0,
+        _clicks: 0
+      });
+    }
+    const entry = dailyMap.get(dKey);
+    const s = Number(d.spend) || 0;
+    const cpcVal = Number(d.cpc) || 0;
+    entry.messages += Number(d.messages) || 0;
+    entry.orders += Number(d.orders) || 0;
+    entry.gmv += Number(d.gmv) || 0;
+    entry.engagement += Number(d.engagement) || 0;
+    entry.impressions += Number(d.impressions) || 0;
+    entry.reach += Number(d.reach) || 0;
+    entry.spend += s;
+    if (cpcVal > 0 && s > 0) {
+      entry._clicks += s / cpcVal;
+    }
+  }
+
+  const rolledDaily = Array.from(dailyMap.values()).map((d) => {
+    d.cpc = d._clicks > 0 ? Math.round(d.spend / d._clicks) : (d.engagement > 0 ? Math.round(d.spend / d.engagement) : 0);
+    delete d._clicks;
+    return d;
+  });
+
+  return {
+    rows: rolledRows,
+    dailyRows: rolledDaily,
+    totals,
+    selectedLeafCount: selectedLeafItems.length,
+    totalRawCount: allAdGroups.length,
+    rowLevel
+  };
 }
 
 // Reusable A4 HTML builder used by Single Preview, Batch Preview Modal, and Backend ZIP PDF Renderer
@@ -3121,34 +3733,28 @@ function buildReportA4SheetHtml(reportData, opts = {}) {
   const showPage2 = opts.showPage2 !== false;
   const showPage3 = opts.showPage3 !== false;
   const onlyActiveAds = opts.onlyActiveAds !== false;
+  const rowLevel = opts.reportRowLevel === "ad" ? "ad" : "adset";
 
-  const allAdGroups = reportData.adGroups || [];
-  const selectedGroups = getReportSelectedAdGroups(allAdGroups, onlyActiveAds);
-  const selectedNameSet = new Set();
-  for (const g of selectedGroups) {
-    if (g.campaignName) selectedNameSet.add(String(g.campaignName).trim().toLowerCase());
-    if (g.name) selectedNameSet.add(String(g.name).trim().toLowerCase());
-  }
-
-  const dailyMetrics = (reportData.dailyMetrics || []).filter((d) => {
-    if (selectedGroups.length === 0) return false;
-    if (selectedGroups.length === allAdGroups.length) return true;
-    const cn = String(d.campaignName || "").trim().toLowerCase();
-    const nm = String(d.name || "").trim().toLowerCase();
-    return selectedNameSet.has(cn) || selectedNameSet.has(nm);
+  const prep = prepareReportRowsAndDaily(reportData, {
+    onlyActiveAds,
+    reportRowLevel: rowLevel
   });
-
-  const totals = computeTotalsFromAdGroups(selectedGroups);
+  const selectedGroups = prep.rows;
+  const dailyMetrics = prep.dailyRows;
+  const totals = prep.totals;
+  const allAdGroups = reportData.adGroups || [];
   const accLabel = reportData.accountName
     ? `${reportData.accountName} (${reportData.accountId || ""})`
     : reportData.accountId || "";
 
+  const isAdLevel = rowLevel === "ad";
+  const unitHeadingLabel = isAdLevel ? "Quảng cáo" : "Nhóm quảng cáo";
   const emptyTableMsg =
     allAdGroups.length === 0
-      ? "Chưa có nhóm quảng cáo nào trong kỳ này."
+      ? "Chưa có dữ liệu nhóm quảng cáo / quảng cáo nào trong kỳ này."
       : onlyActiveAds
-      ? `Hiện có 0 quảng cáo đang hoạt động được chọn (tổng ${allAdGroups.length} chiến dịch). Bạn có thể bỏ tích "Chỉ hiện quảng cáo đang hoạt động" hoặc chọn chiến dịch ở cột bên trái.`
-      : "Chưa tích chọn chiến dịch nào ở khung Chọn chiến dịch bên trái.";
+      ? `Hiện có 0 quảng cáo đang hoạt động được chọn (tổng ${allAdGroups.length} mục). Bạn có thể bỏ tích "Chỉ hiện quảng cáo đang hoạt động" hoặc chọn ở cột bên trái.`
+      : "Chưa tích chọn nhóm quảng cáo hoặc quảng cáo nào ở khung bên trái.";
 
   const page1RowsHtml =
     selectedGroups.length === 0
@@ -3177,13 +3783,16 @@ function buildReportA4SheetHtml(reportData, opts = {}) {
     .map((g) => {
       const cprText = g.messages > 0 ? `${fmtVN(Math.round(g.spend / g.messages))} ₫` : "—";
       const isLive = isActiveCampaignRow(g);
+      const adsetSub = isAdLevel && g.adsetName && g.adsetName !== g.name
+        ? `<div style="font-size:9px;color:#65676b;">Nhóm: ${escapeHtml(g.adsetName)}</div>`
+        : "";
       return `
       <tr>
         <td style="text-align: center;">
           <span style="display:inline-block; width: 22px; height: 12px; border-radius: 10px; background: ${isLive ? "#1877f2" : "#ccd0d5"}; position: relative;"></span>
         </td>
         <td style="font-weight: 500; color: #1c1e21;">${escapeHtml(g.campaignName || "—")}</td>
-        <td class="meta-ad-link">${escapeHtml(g.name)}</td>
+        <td class="meta-ad-link">${escapeHtml(g.name)}${adsetSub}</td>
         <td>● ${escapeHtml(g.delivery)}</td>
         <td><strong>${g.messages > 0 ? fmtVN(g.messages) : "—"}</strong><div style="font-size:9px;color:#65676b;">Lượt bắt đầu cuộc trò...</div></td>
         <td><strong>${cprText}</strong><div style="font-size:9px;color:#65676b;">Trên mỗi lượt bắt đầu...</div></td>
@@ -3263,12 +3872,12 @@ function buildReportA4SheetHtml(reportData, opts = {}) {
 
       <div class="pdf-vat-note">${escapeHtml(reportData.vatNote || "Chi phí quảng cáo chưa gồm VAT 10%.")}</div>
 
-      <h2 class="pdf-section-title">Kết quả từng nhóm quảng cáo</h2>
+      <h2 class="pdf-section-title">Kết quả từng ${isAdLevel ? "quảng cáo" : "nhóm quảng cáo"}</h2>
       <table class="pdf-table">
         <thead>
           <tr>
             ${showExtendedCols ? `<th style="text-align: left;">Tên chiến dịch</th>` : ""}
-            <th style="width: ${showExtendedCols ? "28%" : "40%"};">Nhóm quảng cáo</th>
+            <th style="width: ${showExtendedCols ? "28%" : "40%"};">${unitHeadingLabel}</th>
             <th>Tin<br/>nhắn</th>
             <th>Tương<br/>tác</th>
             <th>Hiển thị</th>
@@ -3303,8 +3912,8 @@ function buildReportA4SheetHtml(reportData, opts = {}) {
         <div class="meta-manager-toolbar">
           <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
             <span class="meta-tab-badge">Chiến dịch</span>
-            <span class="meta-tab-badge" style="background:#e7f3ff; color:#1877f2;">Nhóm quảng cáo (${selectedGroups.length})</span>
-            <span class="meta-tab-badge">Quảng cáo</span>
+            <span class="meta-tab-badge" style="${!isAdLevel ? "background:#e7f3ff; color:#1877f2;" : ""}">Nhóm quảng cáo ${!isAdLevel ? `(${selectedGroups.length})` : ""}</span>
+            <span class="meta-tab-badge" style="${isAdLevel ? "background:#e7f3ff; color:#1877f2;" : ""}">Quảng cáo ${isAdLevel ? `(${selectedGroups.length})` : ""}</span>
           </div>
           <div style="font-weight: 600; color: #1c1e21;">📅 ${escapeHtml(reportData.dateRange || "")}</div>
         </div>
@@ -3323,7 +3932,7 @@ function buildReportA4SheetHtml(reportData, opts = {}) {
             <tr>
               <th>Tắt...</th>
               <th>Tên chiến dịch</th>
-              <th>Nhóm quảng cáo</th>
+              <th>${unitHeadingLabel}</th>
               <th>Phân phối</th>
               <th>Kết quả</th>
               <th>CP/KQ</th>
@@ -3342,7 +3951,7 @@ function buildReportA4SheetHtml(reportData, opts = {}) {
             <tr style="background: #f5f6f7; font-weight: 700;">
               <td></td>
               <td>Tổng cộng</td>
-              <td>Kết quả từ ${selectedGroups.length} nhóm quảng cáo</td>
+              <td>Kết quả từ ${selectedGroups.length} ${isAdLevel ? "quảng cáo" : "nhóm quảng cáo"}</td>
               <td></td>
               <td>${fmtVN(totals.messages)}</td>
               <td>${fmtVN(totals.cpr)} ₫</td>
@@ -3376,7 +3985,7 @@ function buildReportA4SheetHtml(reportData, opts = {}) {
           <tr>
             <th style="width: 58px; text-align: center;">Ngày</th>
             ${showExtendedCols ? `<th style="text-align: left;">Tên chiến dịch</th>` : ""}
-            <th style="width: ${showExtendedCols ? "28%" : "38%"};">Nhóm quảng cáo</th>
+            <th style="width: ${showExtendedCols ? "28%" : "38%"};">${unitHeadingLabel}</th>
             <th>Kết<br/>quả</th>
             <th>Tương<br/>tác</th>
             <th>Hiển thị</th>
@@ -3433,6 +4042,7 @@ function renderReportPreview() {
     },
     {
       onlyActiveAds: getSingleReportOnlyActiveFlag(),
+      reportRowLevel: getSingleReportRowLevel(),
       showExtendedCols: document.getElementById("toggle-pdf-extended-cols")?.checked === true,
       showPage2: document.getElementById("toggle-page2-meta")?.checked !== false,
       showPage3: document.getElementById("toggle-page3-daily")?.checked !== false
@@ -3788,8 +4398,13 @@ function openApproveExportModal() {
   }
 
   liveUpdatePreviewFromEditor();
-  const selectedForPdf = getReportSelectedAdGroups(project.adGroups, getSingleReportOnlyActiveFlag());
-  const totals = computeTotalsFromAdGroups(selectedForPdf);
+  const approvePrep = prepareReportRowsAndDaily(project, {
+    onlyActiveAds: getSingleReportOnlyActiveFlag(),
+    reportRowLevel: getSingleReportRowLevel()
+  });
+  const selectedForPdf = approvePrep.rows;
+  const totals = approvePrep.totals;
+  const rowLevelLabel = approvePrep.rowLevel === "ad" ? "quảng cáo lẻ" : "nhóm quảng cáo";
   const acc = getAccountById(project.accountId);
 
   const summaryBox = document.getElementById("approve-summary-box");
@@ -3799,7 +4414,7 @@ function openApproveExportModal() {
         ? `${project.reportTime || ""} · ${formatIsoToVNDate(project.reportDate || "")}`
         : `${getLocalTimeHM()} · ${formatIsoToVNDate(getLocalIsoDate())}`;
     summaryBox.innerHTML = `
-      <div><strong>Dự án báo cáo:</strong> ${escapeHtml(project.name)} (${selectedForPdf.length} chiến dịch được chọn in PDF)</div>
+      <div><strong>Dự án báo cáo:</strong> ${escapeHtml(project.name)} (${selectedForPdf.length} ${rowLevelLabel} được chọn in PDF)</div>
       <div><strong>Tiêu đề PDF:</strong> ${escapeHtml(project.reportTitle)} (${escapeHtml(project.dateRange)})</div>
       <div><strong>Ngày &amp; Giờ lập báo cáo:</strong> ${escapeHtml(genInfo)}</div>
       <div><strong>Tài khoản Ads kết nối:</strong> ${escapeHtml(acc ? `${acc.name} (${acc.id})` : project.accountId)}</div>
@@ -4599,13 +5214,12 @@ function autoGenerateSingleBatchItemEval(itemId) {
   const item = (batch.items || []).find((i) => i.itemId === itemId);
   if (!item) return;
   const opts = getBatchExportOptions();
-  const selected = getReportSelectedAdGroups(item.adGroups || [], opts.onlyActiveAds);
-  const totals = computeTotalsFromAdGroups(selected);
-  item.totals = { ...totals };
-  item.evaluation = generateAutoEvaluationObj(selected, totals);
+  const prep = prepareReportRowsAndDaily(item, opts);
+  item.totals = { ...prep.totals };
+  item.evaluation = generateAutoEvaluationObj(prep.rows, prep.totals);
   persistState();
   renderBatchReportsView();
-  showToast(`Đã tự động gợi ý nhận xét cho dự án ${item.projectName} (${selected.length} camp đã chọn)!`);
+  showToast(`Đã tự động gợi ý nhận xét cho dự án ${item.projectName} (${prep.rows.length} dòng đã chọn)!`);
 }
 
 function autoGenerateAllBatchEvaluations() {
@@ -4613,10 +5227,9 @@ function autoGenerateAllBatchEvaluations() {
   if (!batch) return;
   const opts = getBatchExportOptions();
   for (const item of batch.items || []) {
-    const selected = getReportSelectedAdGroups(item.adGroups || [], opts.onlyActiveAds);
-    const totals = computeTotalsFromAdGroups(selected);
-    item.totals = { ...totals };
-    item.evaluation = generateAutoEvaluationObj(selected, totals);
+    const prep = prepareReportRowsAndDaily(item, opts);
+    item.totals = { ...prep.totals };
+    item.evaluation = generateAutoEvaluationObj(prep.rows, prep.totals);
   }
   persistState();
   renderBatchReportsView();
@@ -4629,6 +5242,35 @@ function toggleBatchItemCampPanel(itemId) {
   } else {
     expandedBatchCampPanels.add(itemId);
   }
+  renderBatchReportsView();
+}
+
+function setBatchItemPickerMode(itemId, mode) {
+  batchPickerModeMap[itemId] = mode === "direct_ad" ? "direct_ad" : "tree";
+  renderBatchReportsView();
+}
+
+function getBatchItemExpandedCampSet(itemId) {
+  if (!expandedBatchCampGroupsMap[itemId]) expandedBatchCampGroupsMap[itemId] = new Set();
+  return expandedBatchCampGroupsMap[itemId];
+}
+
+function getBatchItemExpandedAdSetSet(itemId) {
+  if (!expandedBatchAdSetGroupsMap[itemId]) expandedBatchAdSetGroupsMap[itemId] = new Set();
+  return expandedBatchAdSetGroupsMap[itemId];
+}
+
+function toggleExpandBatchCampaignGroup(itemId, campKey) {
+  const set = getBatchItemExpandedCampSet(itemId);
+  if (set.has(campKey)) set.delete(campKey);
+  else set.add(campKey);
+  renderBatchReportsView();
+}
+
+function toggleExpandBatchAdSetGroup(itemId, adsetKey) {
+  const set = getBatchItemExpandedAdSetSet(itemId);
+  if (set.has(adsetKey)) set.delete(adsetKey);
+  else set.add(adsetKey);
   renderBatchReportsView();
 }
 
@@ -4662,6 +5304,58 @@ function toggleBatchItemCampaign(itemId, agId, checked) {
   renderBatchReportsView();
 }
 
+function toggleBatchItemCampaignGroup(itemId, campKey, checked) {
+  const batch = getActiveBatch();
+  if (!batch) return;
+  const item = (batch.items || []).find((i) => i.itemId === itemId);
+  if (!item) return;
+  const query = normKeyPart(batchCampSearchMap[itemId] || "");
+  applyToggleToMatchingItems(
+    item.adGroups,
+    (g) => {
+      if (getAdItemCampaignKey(g) !== campKey) return false;
+      if (!query) return true;
+      return `${g.campaignName || ""} ${g.adsetName || ""} ${g.adName || ""} ${g.name || ""}`.toLowerCase().includes(query);
+    },
+    checked,
+    () => getBatchExportOptions().onlyActiveAds,
+    () => {
+      const cb = document.getElementById("batch-opt-active-only");
+      if (cb) cb.checked = false;
+    }
+  );
+  const selected = getReportSelectedAdGroups(item.adGroups || [], getBatchExportOptions().onlyActiveAds);
+  item.totals = { ...computeTotalsFromAdGroups(selected) };
+  persistState();
+  renderBatchReportsView();
+}
+
+function toggleBatchItemAdSetGroup(itemId, adsetKey, checked) {
+  const batch = getActiveBatch();
+  if (!batch) return;
+  const item = (batch.items || []).find((i) => i.itemId === itemId);
+  if (!item) return;
+  const query = normKeyPart(batchCampSearchMap[itemId] || "");
+  applyToggleToMatchingItems(
+    item.adGroups,
+    (g) => {
+      if (getAdItemAdSetKey(g) !== adsetKey) return false;
+      if (!query) return true;
+      return `${g.campaignName || ""} ${g.adsetName || ""} ${g.adName || ""} ${g.name || ""}`.toLowerCase().includes(query);
+    },
+    checked,
+    () => getBatchExportOptions().onlyActiveAds,
+    () => {
+      const cb = document.getElementById("batch-opt-active-only");
+      if (cb) cb.checked = false;
+    }
+  );
+  const selected = getReportSelectedAdGroups(item.adGroups || [], getBatchExportOptions().onlyActiveAds);
+  item.totals = { ...computeTotalsFromAdGroups(selected) };
+  persistState();
+  renderBatchReportsView();
+}
+
 function selectBatchItemCampaignsPreset(itemId, preset) {
   const batch = getActiveBatch();
   if (!batch) return;
@@ -4671,7 +5365,7 @@ function selectBatchItemCampaignsPreset(itemId, preset) {
   const cb = document.getElementById("batch-opt-active-only");
 
   for (const g of item.adGroups || []) {
-    const hay = `${g.campaignName || ""} ${g.name || ""}`.toLowerCase();
+    const hay = `${g.campaignName || ""} ${g.adsetName || ""} ${g.adName || ""} ${g.name || ""}`.toLowerCase();
     const matches = !query || hay.includes(query);
     if (preset === "active") {
       g.includeInReport = isActiveCampaignRow(g);
@@ -4709,12 +5403,14 @@ function approveAllBatchItems() {
 }
 
 function updateBatchExportOptions() {
-  // Options are read dynamically when previewing or exporting ZIP
+  renderBatchReportsView();
 }
 
 function getBatchExportOptions() {
+  const rowLvlEl = document.getElementById("batch-opt-row-level");
   return {
     onlyActiveAds: document.getElementById("batch-opt-active-only")?.checked !== false,
+    reportRowLevel: rowLvlEl && rowLvlEl.value === "ad" ? "ad" : "adset",
     showExtendedCols: document.getElementById("batch-opt-extended-cols")?.checked === true,
     showPage2: document.getElementById("batch-opt-page2")?.checked !== false,
     showPage3: document.getElementById("batch-opt-page3")?.checked !== false
@@ -5044,48 +5740,28 @@ function renderBatchReportsView() {
         const ev = item.evaluation || { ketQua: "", danhGia: "", toiUu: "" };
         const isCampPanelOpen = expandedBatchCampPanels.has(item.itemId);
         const searchQ = (batchCampSearchMap[item.itemId] || "").trim();
-        const searchQLow = searchQ.toLowerCase();
+        const pickerMode = batchPickerModeMap[item.itemId] === "direct_ad" ? "direct_ad" : "tree";
+        const itemPrep = prepareReportRowsAndDaily(item, batchOpts);
 
         const campPanelHtml = isCampPanelOpen
           ? (() => {
-              const sorted = [...allItemGroups].sort((a, b) => {
-                const aAct = isActiveCampaignRow(a) ? 1 : 0;
-                const bAct = isActiveCampaignRow(b) ? 1 : 0;
-                if (aAct !== bAct) return bAct - aAct;
-                return (Number(b.spend) || 0) - (Number(a.spend) || 0);
+              const rowsHtml = buildPickerChecklistHtml(allItemGroups, {
+                mode: pickerMode,
+                onlyActive: batchOpts.onlyActiveAds,
+                searchQuery: searchQ,
+                expandedCampSet: getBatchItemExpandedCampSet(item.itemId),
+                expandedAdSetSet: getBatchItemExpandedAdSetSet(item.itemId),
+                onToggleItem: `toggleBatchItemCampaign.bind(null, '${escapeHtml(item.itemId)}')`,
+                onToggleCampGroup: `toggleBatchItemCampaignGroup.bind(null, '${escapeHtml(item.itemId)}')`,
+                onToggleAdSetGroup: `toggleBatchItemAdSetGroup.bind(null, '${escapeHtml(item.itemId)}')`,
+                onToggleExpandCamp: `toggleExpandBatchCampaignGroup.bind(null, '${escapeHtml(item.itemId)}')`,
+                onToggleExpandAdSet: `toggleExpandBatchAdSetGroup.bind(null, '${escapeHtml(item.itemId)}')`
               });
-              const filtered = sorted.filter((g) =>
-                !searchQLow ? true : `${g.campaignName || ""} ${g.name || ""}`.toLowerCase().includes(searchQLow)
-              );
-              const rowsHtml =
-                filtered.length === 0
-                  ? `<div style="padding: 8px; font-size: 11.5px; color: var(--color-warm-gray); text-align: center;">Không có chiến dịch khớp bộ lọc.</div>`
-                  : filtered
-                      .map((g) => {
-                        const isAct = isActiveCampaignRow(g);
-                        const isChecked = g.includeInReport !== false;
-                        const hiddenByAct = batchOpts.onlyActiveAds && !isAct;
-                        return `
-                        <label class="report-camp-item ${isChecked && !hiddenByAct ? "selected" : ""}" style="${hiddenByAct ? "opacity: 0.58;" : ""}">
-                          <div style="display: flex; align-items: flex-start; gap: 7px; flex: 1;">
-                            <input type="checkbox" ${isChecked ? "checked" : ""} onchange="toggleBatchItemCampaign('${escapeHtml(item.itemId)}', '${escapeHtml(g.id)}', this.checked)" style="margin-top: 2px;" />
-                            <div>
-                              <div style="font-weight: 500; color: var(--color-ink-black);">${escapeHtml(g.name || g.campaignName || "—")}</div>
-                              <div style="font-size: 10.5px; color: ${isAct ? "var(--color-positive-green)" : "var(--color-warm-gray)"};">● ${escapeHtml(g.delivery || (isAct ? "Đang hoạt động" : "Đang tắt"))}</div>
-                            </div>
-                          </div>
-                          <div style="text-align: right; white-space: nowrap;">
-                            <strong>${fmtVN(g.spend)}đ</strong> · <span style="color: var(--color-warm-gray);">${fmtVN(g.messages)} mess</span>
-                          </div>
-                        </label>
-                      `;
-                      })
-                      .join("");
 
               return `
               <div class="batch-camp-selector-panel">
                 <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 8px;">
-                  <span style="font-size: 12px; font-weight: 600; color: var(--color-ink-black);">🎯 Tự chọn chiến dịch đưa vào file PDF của dự án ${escapeHtml(item.projectName)} (${selectedItemGroups.length}/${allItemGroups.length} camp)</span>
+                  <span style="font-size: 12px; font-weight: 600; color: var(--color-ink-black);">🎯 Chọn Nhóm QC / Quảng cáo cho ${escapeHtml(item.projectName)} (${selectedItemGroups.length}/${allItemGroups.length} mục · Xuất ${itemPrep.rows.length} dòng ${batchOpts.reportRowLevel === "ad" ? "QC lẻ" : "Nhóm QC"})</span>
                   <div style="display: flex; gap: 5px; flex-wrap: wrap;">
                     <button type="button" class="btn-ghost btn-sm" style="height: 23px; padding: 0 8px; font-size: 11px;" onclick="selectBatchItemCampaignsPreset('${escapeHtml(item.itemId)}', 'active')">🟢 Chỉ đang chạy</button>
                     <button type="button" class="btn-ghost btn-sm" style="height: 23px; padding: 0 8px; font-size: 11px;" onclick="selectBatchItemCampaignsPreset('${escapeHtml(item.itemId)}', 'spend')">💰 Có chi tiêu</button>
@@ -5093,8 +5769,16 @@ function renderBatchReportsView() {
                     <button type="button" class="btn-ghost btn-sm" style="height: 23px; padding: 0 8px; font-size: 11px;" onclick="selectBatchItemCampaignsPreset('${escapeHtml(item.itemId)}', 'none_visible')">✕ Bỏ chọn</button>
                   </div>
                 </div>
-                <input type="search" id="batch-camp-search-${escapeHtml(item.itemId)}" class="seline-input" style="padding: 5px 9px; font-size: 12px; margin-bottom: 6px;" value="${escapeHtml(searchQ)}" placeholder="Tìm theo tên Page / sản phẩm / chiến dịch..." oninput="onBatchItemCampSearch('${escapeHtml(item.itemId)}', this.value)" />
-                <div class="report-camp-checklist" style="max-height: 170px;">${rowsHtml}</div>
+                <div class="picker-mode-tabs">
+                  <button type="button" class="picker-mode-btn ${pickerMode === "tree" ? "active" : ""}" onclick="setBatchItemPickerMode('${escapeHtml(item.itemId)}', 'tree')">
+                    📂 Theo cây Nhóm QC ▸ QC con
+                  </button>
+                  <button type="button" class="picker-mode-btn ${pickerMode === "direct_ad" ? "active" : ""}" onclick="setBatchItemPickerMode('${escapeHtml(item.itemId)}', 'direct_ad')">
+                    📄 Chọn trực tiếp Quảng cáo
+                  </button>
+                </div>
+                <input type="search" id="batch-camp-search-${escapeHtml(item.itemId)}" class="seline-input" style="padding: 5px 9px; font-size: 12px; margin-bottom: 6px;" value="${escapeHtml(searchQ)}" placeholder="Tìm theo tên Page / chiến dịch / nhóm QC / quảng cáo..." oninput="onBatchItemCampSearch('${escapeHtml(item.itemId)}', this.value)" />
+                <div class="report-camp-checklist" style="max-height: 260px;">${rowsHtml}</div>
               </div>
             `;
             })()
@@ -5138,13 +5822,13 @@ function renderBatchReportsView() {
                 ${item.approvedAt ? `<span style="font-size: 11px; color: var(--color-positive-green);">Duyệt lúc ${escapeHtml(item.approvedAt)}</span>` : ""}
               </div>
               <div style="font-size: 12px; color: var(--color-warm-gray); margin-top: 4px;">
-                TK Ads: <strong>${escapeHtml(item.accountName)}</strong> (${escapeHtml(item.accountId)}) · Kỳ: <strong>${escapeHtml(item.dateRange)}</strong> · Đang chọn in PDF: <strong>${selectedItemGroups.length}/${allItemGroups.length} chiến dịch</strong>
+                TK Ads: <strong>${escapeHtml(item.accountName)}</strong> (${escapeHtml(item.accountId)}) · Kỳ: <strong>${escapeHtml(item.dateRange)}</strong> · Đang chọn in PDF: <strong>${itemPrep.rows.length} dòng ${batchOpts.reportRowLevel === "ad" ? "QC lẻ" : "Nhóm QC"}</strong> (${selectedItemGroups.length}/${allItemGroups.length} mục)
               </div>
             </div>
 
             <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
               <button type="button" class="btn-ghost btn-sm" onclick="toggleBatchItemCampPanel('${escapeHtml(item.itemId)}')">
-                🎯 Chọn chiến dịch (${selectedItemGroups.length}/${allItemGroups.length})
+                🎯 Chọn Nhóm / QC (${selectedItemGroups.length}/${allItemGroups.length})
               </button>
               <button type="button" class="btn-ghost btn-sm" onclick="openBatchItemPreviewModal('${escapeHtml(item.itemId)}')">
                 👁 Xem trước A4
@@ -5220,6 +5904,7 @@ function renderBatchReportsView() {
       `;
       })
       .join("");
+    applyIndeterminateCheckboxes(itemsListEl);
   }
 }
 

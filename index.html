@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261214_7" />
+  <link rel="stylesheet" href="styles.css?v=20261215_1" />
 </head>
 <body>
   <div class="page-container">
@@ -764,18 +764,23 @@
             <input type="text" id="edit-vat-note" class="seline-input" value="Chi phí quảng cáo chưa gồm VAT 10%." oninput="liveUpdatePreviewFromEditor()" />
           </div>
 
-          <!-- TỰ CHỌN CHIẾN DỊCH ĐƯA VÀO BÁO CÁO (TÁCH RIÊNG PAGE TRONG CÙNG 1 TK ADS) -->
+          <!-- TỰ CHỌN NHÓM QUẢNG CÁO / QUẢNG CÁO LẺ ĐƯA VÀO BÁO CÁO (3 TẦNG) -->
           <div class="report-camp-picker-box" id="report-campaign-picker-box">
             <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 8px; flex-wrap: wrap;">
               <span style="font-size: 12px; font-weight: 600; color: var(--color-ink-black);">
-                🎯 Chọn chiến dịch đưa vào Báo cáo PDF
+                🎯 Chọn Nhóm QC / Quảng cáo đưa vào PDF
               </span>
-              <span class="status-tag active" id="report-camp-selected-badge" style="font-size: 11px;">0/0 camp</span>
+              <span class="status-tag active" id="report-camp-selected-badge" style="font-size: 11px;">0/0 mục</span>
             </div>
-            <div style="font-size: 11px; color: var(--color-warm-gray); margin-bottom: 8px;">
-              Dùng khi 1 tài khoản chạy nhiều Page/sản phẩm — chỉ tích các chiến dịch thuộc khách hàng cần xuất báo cáo.
+            <div class="picker-mode-tabs" id="report-picker-mode-tabs">
+              <button type="button" class="picker-mode-btn active" id="report-mode-btn-tree" onclick="setSingleReportPickerMode('tree')">
+                📂 Theo cây Nhóm QC ▸ QC con
+              </button>
+              <button type="button" class="picker-mode-btn" id="report-mode-btn-direct_ad" onclick="setSingleReportPickerMode('direct_ad')">
+                📄 Chọn trực tiếp Quảng cáo
+              </button>
             </div>
-            <input type="search" id="report-camp-search" class="seline-input" style="padding: 5px 9px; font-size: 12px; margin-bottom: 7px;" placeholder="Tìm tên Page / chiến dịch (VD: Vách ngăn, Rèm tổ ong...)" oninput="renderReportCampaignSelector()" />
+            <input type="search" id="report-camp-search" class="seline-input" style="padding: 5px 9px; font-size: 12px; margin-bottom: 7px;" placeholder="Tìm tên Page / chiến dịch / nhóm QC / quảng cáo..." oninput="renderReportCampaignSelector()" />
             <div style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-bottom: 8px;">
               <button type="button" class="btn-ghost btn-sm" style="height: 24px; padding: 0 8px; font-size: 11px;" onclick="selectReportCampaignsByPreset('active')">🟢 Chỉ đang hoạt động</button>
               <button type="button" class="btn-ghost btn-sm" style="height: 24px; padding: 0 8px; font-size: 11px;" onclick="selectReportCampaignsByPreset('spend')">💰 Có chi tiêu</button>
@@ -822,9 +827,16 @@
 
           <div style="padding-top: 12px; border-top: 1px solid var(--color-stone-border); display: flex; flex-direction: column; gap: 9px;">
             <div style="font-size: 11.5px; font-weight: 600; color: var(--color-ink-black);">Cấu hình bảng trong bản in PDF:</div>
+            <div style="display: flex; flex-direction: column; gap: 4px;">
+              <label style="font-size: 11.5px; color: var(--color-warm-gray);" for="toggle-pdf-row-level">Cấp dòng hiển thị trên bảng PDF (Trang 1, 2, 3):</label>
+              <select id="toggle-pdf-row-level" class="seline-select" style="font-size: 12px; padding: 5px 8px;" onchange="onChangeSingleReportRowLevel(this.value)">
+                <option value="adset" selected>📁 Theo Nhóm quảng cáo (gom các QC con đã chọn)</option>
+                <option value="ad">📄 Theo từng Quảng cáo lẻ</option>
+              </select>
+            </div>
             <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--color-ink-black); cursor: pointer;">
               <input type="checkbox" id="toggle-pdf-active-only" checked onchange="onTogglePdfActiveOnly()" />
-              <span><strong>Chỉ hiện quảng cáo đang hoạt động</strong> (ẩn camp đang tắt)</span>
+              <span><strong>Chỉ hiện quảng cáo đang hoạt động</strong> (ẩn mục đang tắt)</span>
             </label>
             <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--color-ink-black); cursor: pointer;">
               <input type="checkbox" id="toggle-pdf-extended-cols" onchange="renderReportPreview()" />
@@ -960,6 +972,13 @@
               <!-- Populated by app.js -->
             </div>
             <div style="display: flex; align-items: center; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--color-ink-black);">
+              <label style="display: inline-flex; align-items: center; gap: 5px;">
+                <span style="font-weight: 600;">Bảng PDF:</span>
+                <select id="batch-opt-row-level" class="seline-select" style="width: auto; font-size: 11.5px; padding: 3px 8px;" onchange="updateBatchExportOptions()">
+                  <option value="adset" selected>📁 Theo Nhóm QC</option>
+                  <option value="ad">📄 Từng Quảng cáo lẻ</option>
+                </select>
+              </label>
               <label style="display: inline-flex; align-items: center; gap: 5px; cursor: pointer;">
                 <input type="checkbox" id="batch-opt-active-only" checked onchange="renderBatchReportsView()" />
                 <span><strong>Chỉ hiện QC đang hoạt động</strong></span>
@@ -1772,6 +1791,6 @@
   <!-- Toast notifications -->
   <div class="toast-container" id="toast-container"></div>
 
-  <script src="app.js?v=20261214_7"></script>
+  <script src="app.js?v=20261215_1"></script>
 </body>
 </html>
