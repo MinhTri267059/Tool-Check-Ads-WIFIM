@@ -3156,6 +3156,10 @@ function buildThreeTierPickerTree(adGroups, searchQuery = "") {
   return result;
 }
 
+function encodeJsAttrArg(val) {
+  return encodeURIComponent(String(val ?? '')).replace(/'/g, '%27');
+}
+
 function buildPickerChecklistHtml(adGroups, opts) {
   const {
     mode = "tree",
@@ -3202,7 +3206,7 @@ function buildPickerChecklistHtml(adGroups, opts) {
         return `
         <label class="report-camp-item ${isChecked && !hiddenByAct ? "selected" : ""}" style="${hiddenByAct ? "opacity: 0.58;" : ""}">
           <div style="display: flex; align-items: flex-start; gap: 7px; min-width: 0; flex: 1;">
-            <input type="checkbox" ${isChecked ? "checked" : ""} onchange="${onToggleItem}('${escapeHtml(g.id)}', this.checked)" style="margin-top: 2px;" />
+            <input type="checkbox" ${isChecked ? "checked" : ""} onchange="${onToggleItem}(decodeURIComponent('${encodeJsAttrArg(g.id)}'), this.checked)" style="margin-top: 2px;" />
             <div style="min-width: 0;">
               <div style="font-weight: 500; color: var(--color-ink-black); word-break: break-word;">📄 ${escapeHtml(label)}</div>
               ${subMeta ? `<div style="font-size: 10.5px; color: var(--color-warm-gray); margin-top: 1px;">${escapeHtml(subMeta)}</div>` : ""}
@@ -3248,7 +3252,7 @@ function buildPickerChecklistHtml(adGroups, opts) {
                   return `
                   <label class="report-camp-item ${isChecked && !hiddenByAct ? "selected" : ""}" style="${hiddenByAct ? "opacity: 0.58;" : ""}">
                     <div style="display: flex; align-items: flex-start; gap: 7px; min-width: 0; flex: 1;">
-                      <input type="checkbox" ${isChecked ? "checked" : ""} onchange="${onToggleItem}('${escapeHtml(g.id)}', this.checked)" style="margin-top: 2px;" />
+                      <input type="checkbox" ${isChecked ? "checked" : ""} onchange="${onToggleItem}(decodeURIComponent('${encodeJsAttrArg(g.id)}'), this.checked)" style="margin-top: 2px;" />
                       <div style="min-width: 0;">
                         <div style="font-weight: 500; color: var(--color-ink-black); word-break: break-word;">📁 ${escapeHtml(asNode.adsetName)}</div>
                         <div style="font-size: 10.5px; color: ${isAct ? "var(--color-positive-green)" : "var(--color-warm-gray)"}; margin-top: 1px;">
@@ -3278,7 +3282,7 @@ function buildPickerChecklistHtml(adGroups, opts) {
                           return `
                           <label class="report-camp-item ${isChecked && !hiddenByAct ? "selected" : ""}" style="padding: 5px 7px; ${hiddenByAct ? "opacity: 0.58;" : ""}">
                             <div style="display: flex; align-items: flex-start; gap: 6px; min-width: 0; flex: 1;">
-                              <input type="checkbox" ${isChecked ? "checked" : ""} onchange="${onToggleItem}('${escapeHtml(g.id)}', this.checked)" style="margin-top: 2px;" />
+                              <input type="checkbox" ${isChecked ? "checked" : ""} onchange="${onToggleItem}(decodeURIComponent('${encodeJsAttrArg(g.id)}'), this.checked)" style="margin-top: 2px;" />
                               <div style="min-width: 0;">
                                 <div style="font-weight: 500; color: var(--color-ink-black); word-break: break-word;">📄 ${escapeHtml(getAdItemDisplayName(g))}</div>
                                 <div style="font-size: 10px; color: ${isAct ? "var(--color-positive-green)" : "var(--color-warm-gray)"};">
@@ -3301,7 +3305,7 @@ function buildPickerChecklistHtml(adGroups, opts) {
                 <div class="tree-adset-group ${asWillShow ? "selected" : ""}">
                   <div class="tree-adset-header">
                     <label class="tree-camp-left" style="cursor: pointer;">
-                      <input type="checkbox" ${asNode.allChecked ? "checked" : ""} ${asNode.partiallyChecked ? 'data-indeterminate="1"' : ""} onchange="${onToggleAdSetGroup}('${escapeHtml(asNode.adsetKey)}', this.checked)" style="margin-top: 2px;" />
+                      <input type="checkbox" ${asNode.allChecked ? "checked" : ""} ${asNode.partiallyChecked ? 'data-indeterminate="1"' : ""} onchange="${onToggleAdSetGroup}(decodeURIComponent('${encodeJsAttrArg(asNode.adsetKey)}'), this.checked)" style="margin-top: 2px;" />
                       <div style="min-width: 0;">
                         <div style="font-weight: 600; color: var(--color-ink-black); word-break: break-word;">📁 ${escapeHtml(asNode.adsetName)}</div>
                         <div style="font-size: 10.5px; color: var(--color-warm-gray);">
@@ -3309,7 +3313,7 @@ function buildPickerChecklistHtml(adGroups, opts) {
                         </div>
                       </div>
                     </label>
-                    <button type="button" class="tree-expand-btn" onclick="${onToggleExpandAdSet}('${escapeHtml(asNode.adsetKey)}')">
+                    <button type="button" class="tree-expand-btn" onclick="${onToggleExpandAdSet}(decodeURIComponent('${encodeJsAttrArg(asNode.adsetKey)}'))">
                       ${adBtnLabel}
                     </button>
                   </div>
@@ -3325,7 +3329,7 @@ function buildPickerChecklistHtml(adGroups, opts) {
       <div class="tree-camp-group">
         <div class="tree-camp-header">
           <label class="tree-camp-left" style="cursor: pointer;">
-            <input type="checkbox" ${cNode.allChecked ? "checked" : ""} ${cNode.partiallyChecked ? 'data-indeterminate="1"' : ""} onchange="${onToggleCampGroup}('${escapeHtml(cNode.campaignKey)}', this.checked)" style="margin-top: 2px;" />
+            <input type="checkbox" ${cNode.allChecked ? "checked" : ""} ${cNode.partiallyChecked ? 'data-indeterminate="1"' : ""} onchange="${onToggleCampGroup}(decodeURIComponent('${encodeJsAttrArg(cNode.campaignKey)}'), this.checked)" style="margin-top: 2px;" />
             <div style="min-width: 0;">
               <div style="font-weight: 600; color: var(--color-ink-black); word-break: break-word;">📢 ${escapeHtml(cNode.campaignName)}</div>
               <div style="font-size: 10.5px; color: var(--color-warm-gray);">
@@ -3333,7 +3337,7 @@ function buildPickerChecklistHtml(adGroups, opts) {
               </div>
             </div>
           </label>
-          <button type="button" class="tree-expand-btn" onclick="${onToggleExpandCamp}('${escapeHtml(cNode.campaignKey)}')">
+          <button type="button" class="tree-expand-btn" onclick="${onToggleExpandCamp}(decodeURIComponent('${encodeJsAttrArg(cNode.campaignKey)}'))">
             ${campBtnLabel}
           </button>
         </div>
@@ -5751,11 +5755,11 @@ function renderBatchReportsView() {
                 searchQuery: searchQ,
                 expandedCampSet: getBatchItemExpandedCampSet(item.itemId),
                 expandedAdSetSet: getBatchItemExpandedAdSetSet(item.itemId),
-                onToggleItem: `toggleBatchItemCampaign.bind(null, '${escapeHtml(item.itemId)}')`,
-                onToggleCampGroup: `toggleBatchItemCampaignGroup.bind(null, '${escapeHtml(item.itemId)}')`,
-                onToggleAdSetGroup: `toggleBatchItemAdSetGroup.bind(null, '${escapeHtml(item.itemId)}')`,
-                onToggleExpandCamp: `toggleExpandBatchCampaignGroup.bind(null, '${escapeHtml(item.itemId)}')`,
-                onToggleExpandAdSet: `toggleExpandBatchAdSetGroup.bind(null, '${escapeHtml(item.itemId)}')`
+                onToggleItem: `toggleBatchItemCampaign.bind(null, decodeURIComponent('${encodeJsAttrArg(item.itemId)}'))`,
+                onToggleCampGroup: `toggleBatchItemCampaignGroup.bind(null, decodeURIComponent('${encodeJsAttrArg(item.itemId)}'))`,
+                onToggleAdSetGroup: `toggleBatchItemAdSetGroup.bind(null, decodeURIComponent('${encodeJsAttrArg(item.itemId)}'))`,
+                onToggleExpandCamp: `toggleExpandBatchCampaignGroup.bind(null, decodeURIComponent('${encodeJsAttrArg(item.itemId)}'))`,
+                onToggleExpandAdSet: `toggleExpandBatchAdSetGroup.bind(null, decodeURIComponent('${encodeJsAttrArg(item.itemId)}'))`
               });
 
               return `

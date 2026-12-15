@@ -364,3 +364,29 @@ test("prepareReportRowsAndDaily preserves backward compatibility for legacy rows
   assert.equal(res.dailyRows.length, 1);
   assert.equal(res.dailyRows[0].name, "Nhóm QC A");
 });
+
+test("picker inline handlers survive quotes/backslashes in names", () => {
+  const ctx = loadAppContext();
+  const mk = (id, ad) => ({
+    id, adId: id, adName: ad, adsetId: "", adsetName: "Nhom 'A'\\x",
+    campaignId: "", campaignName: "Camp 'B' \"q\"", name: ad, status: "active",
+    delivery: "active", spend: 1, messages: 1, engagement: 1,
+    impressions: 1, reach: 1, daily: []
+  });
+  const groups = [mk("a1", "Ad 1"), mk("a2", "Ad 2")];
+  const calls = [];
+  const html = ctx.buildPickerChecklistHtml(groups, {
+    mode: "tree", onlyActive: false, searchQuery: "",
+    expandedCampSet: new Set(["Camp 'B' \"q\""]), expandedAdSetSet: new Set(),
+    onToggleItem: "rec", onToggleCampGroup: "rec", onToggleAdSetGroup: "rec",
+    onToggleExpandCamp: "rec", onToggleExpandAdSet: "rec"
+  });
+  const he = (s) => s.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&#039;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+  const handlers = [...html.matchAll(/on(?:change|click)="([^"]*)"/g)].map((m) => he(m[1]));
+  assert.ok(handlers.length > 0);
+  for (const h of handlers) {
+    vm.runInNewContext(h, { rec: (...a) => calls.push(a), this: { checked: true }, decodeURIComponent });
+  }
+  const keys = calls.map((c) => c[0]);
+  assert.ok(keys.includes("Camp 'B' \"q\""), JSON.stringify(keys));
+});
