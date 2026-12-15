@@ -423,9 +423,74 @@ def parse_insight_actions(ins_obj):
     }
 
 
+def resolve_three_tier_status_and_budget(item):
+    """
+    Resolve effective delivery status across Ad -> Ad Set -> Campaign ancestors
+    and budget inheritance (Ad Set ABO first, then Campaign CBO fallback).
+    """
+    adset_obj = item.get("adset") or {}
+    camp_obj = item.get("campaign") or {}
+
+    ad_eff = str(item.get("effective_status") or "PAUSED").upper()
+    adset_eff = str(adset_obj.get("effective_status") or "ACTIVE").upper()
+    camp_eff = str(camp_obj.get("effective_status") or "ACTIVE").upper()
+
+    is_paused_flag = any(
+        "PAUSED" in st for st in (ad_eff, adset_eff, camp_eff)
+    )
+    is_archived_or_done = any(
+        st in ("ARCHIVED", "COMPLETED", "DELETED")
+        for st in (ad_eff, adset_eff, camp_eff)
+    )
+    is_review = any(
+        ("REVIEW" in st or "PENDING" in st or "IN_PROCESS" in st)
+        for st in (ad_eff, adset_eff, camp_eff)
+    )
+
+    if ad_eff == "ACTIVE" and adset_eff in ("ACTIVE", "") and camp_eff in ("ACTIVE", ""):
+        status_key = "active"
+        delivery_label = "Đang hoạt động"
+    elif is_paused_flag:
+        status_key = "paused"
+        delivery_label = "Đang tắt"
+    elif is_archived_or_done:
+        status_key = "completed"
+        delivery_label = "Đã hoàn tất"
+    elif is_review:
+        status_key = "review"
+        delivery_label = "Đang xét duyệt"
+    else:
+        status_key = "paused"
+        delivery_label = "Đang tắt"
+
+    adset_life = int(float(adset_obj.get("lifetime_budget", 0) or 0))
+    adset_daily = int(float(adset_obj.get("daily_budget", 0) or 0))
+    own_life = int(float(item.get("lifetime_budget", 0) or 0))
+    own_daily = int(float(item.get("daily_budget", 0) or 0))
+    camp_life = int(float(camp_obj.get("lifetime_budget", 0) or 0))
+    camp_daily = int(float(camp_obj.get("daily_budget", 0) or 0))
+
+    if adset_life > 0:
+        budget_type, budget_val = "Trọn đời", adset_life
+    elif adset_daily > 0:
+        budget_type, budget_val = "Hàng ngày", adset_daily
+    elif own_life > 0:
+        budget_type, budget_val = "Trọn đời", own_life
+    elif own_daily > 0:
+        budget_type, budget_val = "Hàng ngày", own_daily
+    elif camp_life > 0:
+        budget_type, budget_val = "CBO Trọn đời", camp_life
+    elif camp_daily > 0:
+        budget_type, budget_val = "CBO Hàng ngày", camp_daily
+    else:
+        budget_type, budget_val = "Ngân sách nhóm QC", 0
+
+    return status_key, delivery_label, budget_type, budget_val
+
+
 def fetch_live_meta_ads_data(project_id, act_id, cookie_str, access_token, start_date, end_date, cmp_start, cmp_end):
     """
-    Fetches live Meta Graph API v21.0 campaign & daily insight metrics.
+    Fetches live Meta Graph API v21.0 3-tier (Campaign -> Ad Set -> Ad) & daily insight metrics.
     - Sanitizes pasted access_token.
     - If pasted token fails (e.g. 'Error loading application' on EAABsbCS1iHg... or expired token),
       automatically extracts ALL candidate tokens (prioritizing EAAG... from business.facebook.com)
@@ -443,18 +508,38 @@ def fetch_live_meta_ads_data(project_id, act_id, cookie_str, access_token, start
 
     curr_range = json.dumps({"since": start_date, "until": end_date})
     cmp_range = json.dumps({"since": cmp_start, "until": cmp_end})
-    # Lightweight metadata-only fields (avoids expensive nested insights on 100+ paused campaigns that trigger code 4 rate limits!)
-    camp_meta_fields = "id,name,objective,effective_status,configured_status,daily_budget,lifetime_budget"
+    # Lightweight 3-tier metadata-only fields (avoids expensive nested insights on paused ads that trigger code 4 rate limits!)
+    ad_meta_fields = (
+        "id,name,effective_status,configured_status,adset_id,campaign_id,"
+        "adset{id,name,effective_status,daily_budget,lifetime_budget},"
+        "campaign{id,name,objective,effective_status,daily_budget,lifetime_budget}"
+    )
 
     def graph_get_json(url, hdrs, timeout_sec=7):
         req = urllib.request.Request(url, headers=hdrs)
         with urllib.request.urlopen(req, timeout=timeout_sec, context=ctx) as resp:
             return json.loads(resp.read().decode("utf-8"))
 
+    def graph_get_all_pages(first_url, hdrs, timeout_sec=7, max_extra_pages=2, first_payload=None):
+        all_items = []
+        payload_cur = first_payload if first_payload is not None else graph_get_json(first_url, hdrs, timeout_sec)
+        all_items.extend(payload_cur.get("data") or [])
+        pages_left = max_extra_pages
+        next_url = (payload_cur.get("paging") or {}).get("next")
+        while next_url and pages_left > 0:
+            try:
+                payload_cur = graph_get_json(next_url, hdrs, timeout_sec)
+                all_items.extend(payload_cur.get("data") or [])
+                next_url = (payload_cur.get("paging") or {}).get("next")
+                pages_left -= 1
+            except Exception:
+                break
+        return all_items
+
     def try_fetch_with_token(tok):
         graph_url = (
-            f"https://graph.facebook.com/v21.0/{act_id}/campaigns"
-            f"?fields={urllib.parse.quote(camp_meta_fields)}&limit=150&access_token={urllib.parse.quote(tok)}"
+            f"https://graph.facebook.com/v21.0/{act_id}/ads"
+            f"?fields={urllib.parse.quote(ad_meta_fields)}&limit=250&access_token={urllib.parse.quote(tok)}"
         )
         last_error = ""
         is_rate_limit = False
@@ -564,20 +649,25 @@ def fetch_live_meta_ads_data(project_id, act_id, cookie_str, access_token, start
     if working_used_cookie and cookie_clean:
         headers["Cookie"] = cookie_clean
 
-    # Lightweight Account-Level Insights (only campaigns with activity in [start_date, end_date] — ~90% less Meta CPU!)
+    ads_first_url = (
+        f"https://graph.facebook.com/v21.0/{act_id}/ads"
+        f"?fields={urllib.parse.quote(ad_meta_fields)}&limit=250&access_token={urllib.parse.quote(token)}"
+    )
+    ads_data = graph_get_all_pages(ads_first_url, headers, 7, max_extra_pages=2, first_payload=payload)
+
+    # Lightweight Account-Level Insights at Ad granularity (only ads with activity in [start_date, end_date])
     curr_insights_map = {}
     curr_ins_url = (
         f"https://graph.facebook.com/v21.0/{act_id}/insights"
-        f"?level=campaign&time_range={urllib.parse.quote(curr_range)}"
-        f"&fields=campaign_id,campaign_name,spend,impressions,reach,cpc,cpm,ctr,actions,action_values"
-        f"&limit=200&access_token={urllib.parse.quote(token)}"
+        f"?level=ad&time_range={urllib.parse.quote(curr_range)}"
+        f"&fields=ad_id,ad_name,adset_id,adset_name,campaign_id,campaign_name,spend,impressions,reach,cpc,cpm,ctr,actions,action_values"
+        f"&limit=300&access_token={urllib.parse.quote(token)}"
     )
     try:
-        curr_ins_payload = graph_get_json(curr_ins_url, headers, 8)
-        for ins_row in curr_ins_payload.get("data") or []:
-            cid = str(ins_row.get("campaign_id") or "")
-            if cid:
-                curr_insights_map[cid] = ins_row
+        for ins_row in graph_get_all_pages(curr_ins_url, headers, 8, max_extra_pages=2):
+            aid = str(ins_row.get("ad_id") or "")
+            if aid:
+                curr_insights_map[aid] = ins_row
     except Exception:
         pass
 
@@ -585,49 +675,25 @@ def fetch_live_meta_ads_data(project_id, act_id, cookie_str, access_token, start
     if curr_insights_map:
         cmp_ins_url = (
             f"https://graph.facebook.com/v21.0/{act_id}/insights"
-            f"?level=campaign&time_range={urllib.parse.quote(cmp_range)}"
-            f"&fields=campaign_id,spend,impressions,reach,actions,action_values"
-            f"&limit=200&access_token={urllib.parse.quote(token)}"
+            f"?level=ad&time_range={urllib.parse.quote(cmp_range)}"
+            f"&fields=ad_id,spend,impressions,reach,actions,action_values"
+            f"&limit=300&access_token={urllib.parse.quote(token)}"
         )
         try:
-            cmp_ins_payload = graph_get_json(cmp_ins_url, headers, 7)
-            for cins_row in cmp_ins_payload.get("data") or []:
-                cid = str(cins_row.get("campaign_id") or "")
-                if cid:
-                    cmp_insights_map[cid] = cins_row
+            for cins_row in graph_get_all_pages(cmp_ins_url, headers, 7, max_extra_pages=2):
+                aid = str(cins_row.get("ad_id") or "")
+                if aid:
+                    cmp_insights_map[aid] = cins_row
         except Exception:
             pass
 
-    campaigns_data = payload.get("data") or []
     rows = []
+    seen_ad_ids = set()
 
-    for item in campaigns_data:
-        cid = str(item.get("id") or "")
-        ins = curr_insights_map.get(cid) or {}
+    def build_ad_row_entry(ad_id, ad_name, adset_id, adset_name, camp_id, camp_name, objective,
+                           status_key, delivery_label, budget_type, budget_val, ins, cmp_ins):
         parsed_curr = parse_insight_actions(ins)
-
-        cmp_ins = cmp_insights_map.get(cid) or {}
         parsed_cmp = parse_insight_actions(cmp_ins)
-
-        eff = item.get("effective_status", "PAUSED")
-        if eff == "ACTIVE":
-            status_key = "active"
-            delivery_label = "Đang hoạt động"
-        elif eff in ("ARCHIVED", "COMPLETED"):
-            status_key = "completed"
-            delivery_label = "Đã hoàn tất"
-        elif "REVIEW" in eff or "PENDING" in eff:
-            status_key = "review"
-            delivery_label = "Đang xét duyệt"
-        else:
-            status_key = "paused"
-            delivery_label = "Đang tắt"
-
-        lifetime_b = int(float(item.get("lifetime_budget", 0) or 0))
-        daily_b = int(float(item.get("daily_budget", 0) or 0))
-        budget_val = lifetime_b if lifetime_b > 0 else daily_b
-        budget_type = "Trọn đời" if lifetime_b > 0 else ("Hàng ngày" if daily_b > 0 else "Ngân sách nhóm QC")
-
         spend = int(float(ins.get("spend", 0) or 0))
         impressions = int(float(ins.get("impressions", 0) or 0))
         reach = int(float(ins.get("reach", 0) or 0))
@@ -636,14 +702,19 @@ def fetch_live_meta_ads_data(project_id, act_id, cookie_str, access_token, start
         cpc = int(float(ins.get("cpc", 0) or 0))
         prev_spend = int(float(cmp_ins.get("spend", 0) or 0))
 
-        rows.append({
-            "id": f"camp_{item.get('id')}",
-            "campaignId": item.get("id"),
-            "campaignName": item.get("name", ""),
-            "name": item.get("name", ""),
-            "objective": item.get("objective", ""),
+        display_name = ad_name or adset_name or camp_name
+        return {
+            "id": f"ad_{ad_id}" if ad_id else f"adset_{adset_id}",
+            "campaignId": camp_id,
+            "campaignName": camp_name,
+            "adsetId": adset_id,
+            "adsetName": adset_name,
+            "adId": ad_id,
+            "adName": ad_name,
+            "name": display_name,
+            "objective": objective,
             "attributionSetting": "7 ngày click hoặc 1 ngày xem",
-            "resultType": item.get("objective", "Kết quả chiến dịch"),
+            "resultType": objective or "Kết quả quảng cáo",
             "budgetType": budget_type,
             "budget": budget_val,
             "status": status_key,
@@ -665,28 +736,123 @@ def fetch_live_meta_ads_data(project_id, act_id, cookie_str, access_token, start
             "ctr": ctr,
             "cpc": cpc,
             "includeInReport": True
-        })
+        }
+
+    for item in ads_data:
+        aid = str(item.get("id") or "")
+        if not aid:
+            continue
+        seen_ad_ids.add(aid)
+        adset_obj = item.get("adset") or {}
+        camp_obj = item.get("campaign") or {}
+        adset_id = str(item.get("adset_id") or adset_obj.get("id") or "")
+        camp_id = str(item.get("campaign_id") or camp_obj.get("id") or "")
+        ins = curr_insights_map.get(aid) or {}
+        cmp_ins = cmp_insights_map.get(aid) or {}
+
+        ad_name = item.get("name") or ins.get("ad_name") or ""
+        adset_name = adset_obj.get("name") or ins.get("adset_name") or ""
+        camp_name = camp_obj.get("name") or ins.get("campaign_name") or ""
+        objective = camp_obj.get("objective") or ""
+
+        status_key, delivery_label, budget_type, budget_val = resolve_three_tier_status_and_budget(item)
+        rows.append(
+            build_ad_row_entry(
+                aid, ad_name, adset_id, adset_name, camp_id, camp_name, objective,
+                status_key, delivery_label, budget_type, budget_val, ins, cmp_ins
+            )
+        )
+
+    # Preserve spend/metrics for archived/deleted or beyond-page ads that appear in insights
+    for aid, ins in curr_insights_map.items():
+        if aid in seen_ad_ids:
+            continue
+        cmp_ins = cmp_insights_map.get(aid) or {}
+        rows.append(
+            build_ad_row_entry(
+                aid,
+                ins.get("ad_name", "") or f"Quảng cáo #{aid}",
+                str(ins.get("adset_id") or ""),
+                ins.get("adset_name", ""),
+                str(ins.get("campaign_id") or ""),
+                ins.get("campaign_name", ""),
+                "",
+                "paused",
+                "Đang tắt / Lưu trữ",
+                "Ngân sách nhóm QC",
+                0,
+                ins,
+                cmp_ins
+            )
+        )
+
+    # Fallback to /adsets if account has Ad Sets created without any Ads yet
+    if not rows:
+        adset_meta_fields = (
+            "id,name,campaign_id,effective_status,configured_status,daily_budget,lifetime_budget,"
+            "campaign{id,name,objective,effective_status,daily_budget,lifetime_budget}"
+        )
+        adsets_url = (
+            f"https://graph.facebook.com/v21.0/{act_id}/adsets"
+            f"?fields={urllib.parse.quote(adset_meta_fields)}&limit=250&access_token={urllib.parse.quote(token)}"
+        )
+        try:
+            for aset in graph_get_all_pages(adsets_url, headers, 7, max_extra_pages=1):
+                as_id = str(aset.get("id") or "")
+                camp_obj = aset.get("campaign") or {}
+                camp_id = str(aset.get("campaign_id") or camp_obj.get("id") or "")
+                status_key, delivery_label, budget_type, budget_val = resolve_three_tier_status_and_budget({
+                    "effective_status": aset.get("effective_status", "PAUSED"),
+                    "adset": aset,
+                    "campaign": camp_obj
+                })
+                rows.append(
+                    build_ad_row_entry(
+                        "",
+                        "",
+                        as_id,
+                        aset.get("name", ""),
+                        camp_id,
+                        camp_obj.get("name", ""),
+                        camp_obj.get("objective", ""),
+                        status_key,
+                        delivery_label,
+                        budget_type,
+                        budget_val,
+                        {},
+                        {}
+                    )
+                )
+        except Exception:
+            pass
 
     daily_rows = []
     if curr_insights_map:
         daily_url = (
             f"https://graph.facebook.com/v21.0/{act_id}/insights"
-            f"?level=campaign&time_increment=1&time_range={urllib.parse.quote(curr_range)}"
-            f"&fields=campaign_id,campaign_name,date_start,spend,impressions,reach,cpc,actions,action_values"
-            f"&limit=200&access_token={urllib.parse.quote(token)}"
+            f"?level=ad&time_increment=1&time_range={urllib.parse.quote(curr_range)}"
+            f"&fields=ad_id,ad_name,adset_id,adset_name,campaign_id,campaign_name,date_start,spend,impressions,reach,cpc,actions,action_values"
+            f"&limit=500&access_token={urllib.parse.quote(token)}"
         )
         try:
-            d_payload = graph_get_json(daily_url, headers, 7)
-            for ditem in d_payload.get("data") or []:
+            for ditem in graph_get_all_pages(daily_url, headers, 7, max_extra_pages=2):
                 p_act = parse_insight_actions(ditem)
                 iso_d = ditem.get("date_start", "")
                 parts = iso_d.split("-")
                 vn_d = f"{parts[2]}/{parts[1]}" if len(parts) == 3 else iso_d
+                d_ad_name = ditem.get("ad_name", "")
+                d_adset_name = ditem.get("adset_name", "")
+                d_camp_name = ditem.get("campaign_name", "")
                 daily_rows.append({
                     "isoDate": iso_d,
                     "date": vn_d,
-                    "campaignName": ditem.get("campaign_name", ""),
-                    "name": ditem.get("campaign_name", ""),
+                    "campaignId": str(ditem.get("campaign_id") or ""),
+                    "campaignName": d_camp_name,
+                    "adsetId": str(ditem.get("adset_id") or ""),
+                    "adsetName": d_adset_name,
+                    "adId": str(ditem.get("ad_id") or ""),
+                    "adName": d_ad_name,
+                    "name": d_ad_name or d_adset_name or d_camp_name,
                     "messages": p_act["messages"],
                     "orders": p_act["orders"],
                     "gmv": p_act["gmv"],
