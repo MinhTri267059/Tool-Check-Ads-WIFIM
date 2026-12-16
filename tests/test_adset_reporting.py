@@ -218,6 +218,24 @@ class DatabaseThreeTierPersistenceTests(unittest.TestCase):
         self.assertEqual([c["spend"] for c in camps], [500000, 300000, 400000])
         self.assertEqual(len(daily), 3)
 
+        # Verify legacy 1-tier daily rows (ad_id='', adset_id='') for the same date are purged when 3-tier dailyMetrics sync
+        with database.get_connection() as conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO campaign_daily_insights (
+                    project_id, account_id, campaign_id, campaign_name,
+                    adset_id, adgroup_name, ad_id, ad_name,
+                    iso_date, vn_date, spend, messages
+                ) VALUES ('proj_iz', 'act_99', 'c_mosfly', 'Mosfly Window HCM', '', 'Mosfly Window HCM', '', '', '2026-12-09', '09/12', 800000, 20)
+                """
+            )
+        database.sync_full_state_to_db(sample_state)
+        _, daily_after = database.query_project_metrics_by_sql_window(
+            "proj_iz", "2026-12-07", "2026-12-13", "2026-11-30", "2026-12-06"
+        )
+        self.assertEqual(sum(d["spend"] for d in daily_after), 1200000)
+        self.assertEqual(len(daily_after), 3)
+
 
 class _FakeUrlResponse:
     def __init__(self, payload):
@@ -438,6 +456,150 @@ class ServerThreeTierSyncTests(unittest.TestCase):
         self.assertEqual(len(res2["campaigns"]), 1)
         self.assertEqual(res2["campaigns"][0]["adsetId"], "as_only_1")
         self.assertEqual(res2["campaigns"][0]["adsetName"], "Nhóm Mới Tạo")
+
+    def test_lai_xe_3_adsets_billing_issue_pagination_and_message_priority(self):
+        """
+        Regression test for LÁI XE CÁT TƯỜNG MINH (14/12/2026):
+        - Account has truncated /ads pages (paging.next present on unfiltered /ads).
+        - 1 Campaign contains 3 running Ad Sets with PENDING_BILLING_INFO / WITH_ISSUES ('Lỗi thanh toán')
+          spending 345,088 + 330,755 + 412,507 = 1,088,350đ and 4 + 2 + 12 = 18 messaging_conversation_started_7d
+          (while total_messaging_connection is 20).
+        - Must return all 3 Ad Sets as active ('Lỗi thanh toán'), preserve their 325,581đ daily_budget,
+          and report 18 messages (not 20).
+        """
+        camp_obj = {
+            "id": "camp_bo_doi",
+            "name": "Page Cát Tường Minh_BỘ ĐỘI XUẤT NGŨ: SỬ DỤNG THẺ NGHỀ NGAY KẺO PHÍ!",
+            "objective": "OUTCOME_ENGAGEMENT",
+            "effective_status": "ACTIVE"
+        }
+        three_running_ads = [
+            {
+                "id": "ad_w1",
+                "name": "Bài 1",
+                "effective_status": "PENDING_BILLING_INFO",
+                "configured_status": "ACTIVE",
+                "adset_id": "as_w1",
+                "campaign_id": "camp_bo_doi",
+                "adset": {
+                    "id": "as_w1",
+                    "name": "W_GẦN CUỐI NĂM RỒI, BẠN ĐÃ NGHĨ ĐẾN VIỆC NÂNG CẤP BẰNG",
+                    "effective_status": "PENDING_BILLING_INFO",
+                    "daily_budget": "325581"
+                },
+                "campaign": camp_obj
+            },
+            {
+                "id": "ad_w2",
+                "name": "Bài 2",
+                "effective_status": "WITH_ISSUES",
+                "configured_status": "ACTIVE",
+                "adset_id": "as_w2",
+                "campaign_id": "camp_bo_doi",
+                "adset": {
+                    "id": "as_w2",
+                    "name": "W_BỘ ĐỘI XUẤT NGŨ: SỬ DỤNG THẺ NGHỀ NGAY KẺO PHÍ!",
+                    "effective_status": "WITH_ISSUES",
+                    "daily_budget": "325581"
+                },
+                "campaign": camp_obj
+            },
+            {
+                "id": "ad_w3",
+                "name": "Bài 3",
+                "effective_status": "PENDING_BILLING_INFO",
+                "configured_status": "ACTIVE",
+                "adset_id": "as_w3",
+                "campaign_id": "camp_bo_doi",
+                "adset": {
+                    "id": "as_w3",
+                    "name": "MÀU ÁO LÍNH - HÀNH TRANG LẬP NGHIỆP 2027",
+                    "effective_status": "PENDING_BILLING_INFO",
+                    "daily_budget": "325581"
+                },
+                "campaign": camp_obj
+            }
+        ]
+
+        def fake_urlopen_laixe(req, timeout=7, context=None):
+            url = urllib.parse.unquote(req.full_url if hasattr(req, "full_url") else str(req))
+            if "/ads?" in url and "filtering=" in url:
+                return _FakeUrlResponse({"data": three_running_ads})
+            if "/ads?" in url:
+                # Simulate large account where initial unfiltered pages only contain old paused ads + paging.next
+                return _FakeUrlResponse({
+                    "data": [{
+                        "id": "ad_old_paused",
+                        "name": "Bài cũ 2024",
+                        "effective_status": "PAUSED",
+                        "adset_id": "as_old",
+                        "campaign_id": "camp_bo_doi",
+                        "adset": {"id": "as_old", "name": "W_Nhà giáo VN", "effective_status": "PAUSED", "daily_budget": "125581"},
+                        "campaign": camp_obj
+                    }],
+                    "paging": {"next": "https://graph.facebook.com/v21.0/act_408/ads?after=cursor_more"}
+                })
+            if "/adsets?" in url:
+                return _FakeUrlResponse({"data": []})
+            if "/insights?" in url and "time_increment=1" in url:
+                return _FakeUrlResponse({"data": []})
+            if "/insights?" in url and "2026-12-14" in url:
+                return _FakeUrlResponse({
+                    "data": [
+                        {
+                            "ad_id": "ad_w1", "ad_name": "Bài 1",
+                            "adset_id": "as_w1", "adset_name": "W_GẦN CUỐI NĂM RỒI, BẠN ĐÃ NGHĨ ĐẾN VIỆC NÂNG CẤP BẰNG",
+                            "campaign_id": "camp_bo_doi", "campaign_name": camp_obj["name"],
+                            "spend": "345088", "impressions": "5205", "reach": "3712",
+                            "actions": [
+                                {"action_type": "onsite_conversion.messaging_conversation_started_7d", "value": "4"},
+                                {"action_type": "onsite_conversion.total_messaging_connection", "value": "5"}
+                            ]
+                        },
+                        {
+                            "ad_id": "ad_w2", "ad_name": "Bài 2",
+                            "adset_id": "as_w2", "adset_name": "W_BỘ ĐỘI XUẤT NGŨ: SỬ DỤNG THẺ NGHỀ NGAY KẺO PHÍ!",
+                            "campaign_id": "camp_bo_doi", "campaign_name": camp_obj["name"],
+                            "spend": "330755", "impressions": "13108", "reach": "9919",
+                            "actions": [
+                                {"action_type": "onsite_conversion.messaging_conversation_started_7d", "value": "2"},
+                                {"action_type": "onsite_conversion.total_messaging_connection", "value": "3"}
+                            ]
+                        },
+                        {
+                            "ad_id": "ad_w3", "ad_name": "Bài 3",
+                            "adset_id": "as_w3", "adset_name": "MÀU ÁO LÍNH - HÀNH TRANG LẬP NGHIỆP 2027",
+                            "campaign_id": "camp_bo_doi", "campaign_name": camp_obj["name"],
+                            "spend": "412507", "impressions": "12898", "reach": "8759",
+                            "actions": [
+                                {"action_type": "onsite_conversion.messaging_conversation_started_7d", "value": "12"},
+                                {"action_type": "onsite_conversion.total_messaging_connection", "value": "12"}
+                            ]
+                        }
+                    ]
+                })
+            if "/insights?" in url:
+                return _FakeUrlResponse({"data": []})
+            raise AssertionError(f"Unexpected URL: {url}")
+
+        import urllib.parse
+        with patch("urllib.request.urlopen", side_effect=fake_urlopen_laixe):
+            res = server.fetch_live_meta_ads_data(
+                "p_laixe", "act_408", "", "EAAG" + "B" * 50,
+                "2026-12-14", "2026-12-14", "2026-12-13", "2026-12-13"
+            )
+
+        self.assertTrue(res["ok"])
+        by_adset = {r["adsetId"]: r for r in res["campaigns"]}
+        self.assertTrue({"as_w1", "as_w2", "as_w3"}.issubset(by_adset.keys()))
+        for as_id in ("as_w1", "as_w2", "as_w3"):
+            self.assertEqual(by_adset[as_id]["status"], "active")
+            self.assertIn("Lỗi thanh toán", by_adset[as_id]["delivery"])
+            self.assertEqual(by_adset[as_id]["budget"], 325581)
+        total_spend = sum(by_adset[k]["spend"] for k in ("as_w1", "as_w2", "as_w3"))
+        total_msgs = sum(by_adset[k]["messages"] for k in ("as_w1", "as_w2", "as_w3"))
+        self.assertEqual(total_spend, 1088350)
+        self.assertEqual(total_msgs, 18)
 
 
 class DemoSeedAndZipExportTests(unittest.TestCase):
