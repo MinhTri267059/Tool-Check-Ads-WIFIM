@@ -382,7 +382,8 @@ def parse_insight_actions(ins_obj):
     actions = ins_obj.get("actions") or []
     action_vals = ins_obj.get("action_values") or []
 
-    messages = 0
+    msg_started = 0
+    msg_conn_fallback = 0
     engagement = 0
     orders = 0
     leads = 0
@@ -391,11 +392,10 @@ def parse_insight_actions(ins_obj):
     for a in actions:
         atype = a.get("action_type", "")
         val = int(float(a.get("value", 0) or 0))
-        if atype in (
-            "onsite_conversion.messaging_conversation_started_7d",
-            "onsite_conversion.total_messaging_connection"
-        ):
-            messages = max(messages, val)
+        if atype == "onsite_conversion.messaging_conversation_started_7d":
+            msg_started = max(msg_started, val)
+        elif atype == "onsite_conversion.total_messaging_connection":
+            msg_conn_fallback = max(msg_conn_fallback, val)
         elif atype in ("post_engagement", "page_engagement"):
             engagement = max(engagement, val)
         elif atype in ("omni_purchase", "offsite_conversion.fb_pixel_purchase", "onsite_conversion.purchase"):
@@ -404,6 +404,8 @@ def parse_insight_actions(ins_obj):
             leads = max(leads, val)
         elif atype == "link_click":
             link_clicks = max(link_clicks, val)
+
+    messages = msg_started if msg_started > 0 else msg_conn_fallback
 
     gmv = 0
     for av in action_vals:
@@ -435,27 +437,38 @@ def resolve_three_tier_status_and_budget(item):
     adset_eff = str(adset_obj.get("effective_status") or "ACTIVE").upper()
     camp_eff = str(camp_obj.get("effective_status") or "ACTIVE").upper()
 
-    is_paused_flag = any(
-        "PAUSED" in st for st in (ad_eff, adset_eff, camp_eff)
-    )
+    statuses = (ad_eff, adset_eff, camp_eff)
+    is_paused_flag = any("PAUSED" in st for st in statuses)
     is_archived_or_done = any(
         st in ("ARCHIVED", "COMPLETED", "DELETED")
-        for st in (ad_eff, adset_eff, camp_eff)
+        for st in statuses
     )
+    has_billing_info_issue = any(st == "PENDING_BILLING_INFO" for st in statuses)
+    has_delivery_issue = any(st == "WITH_ISSUES" for st in statuses)
+    is_disapproved = any(st == "DISAPPROVED" for st in statuses)
     is_review = any(
-        ("REVIEW" in st or "PENDING" in st or "IN_PROCESS" in st)
-        for st in (ad_eff, adset_eff, camp_eff)
+        ("REVIEW" in st or "PENDING" in st or "IN_PROCESS" in st or "PREAPPROVED" in st)
+        for st in statuses
     )
 
-    if ad_eff == "ACTIVE" and adset_eff in ("ACTIVE", "") and camp_eff in ("ACTIVE", ""):
-        status_key = "active"
-        delivery_label = "Đang hoạt động"
-    elif is_paused_flag:
+    if is_paused_flag:
         status_key = "paused"
         delivery_label = "Đang tắt"
     elif is_archived_or_done:
         status_key = "completed"
         delivery_label = "Đã hoàn tất"
+    elif ad_eff == "ACTIVE" and adset_eff in ("ACTIVE", "") and camp_eff in ("ACTIVE", ""):
+        status_key = "active"
+        delivery_label = "Đang hoạt động"
+    elif has_billing_info_issue:
+        status_key = "active"
+        delivery_label = "Lỗi thanh toán"
+    elif has_delivery_issue:
+        status_key = "active"
+        delivery_label = "Lỗi thanh toán / Phân phối"
+    elif is_disapproved:
+        status_key = "review"
+        delivery_label = "Từ chối xét duyệt"
     elif is_review:
         status_key = "review"
         delivery_label = "Đang xét duyệt"
@@ -520,7 +533,7 @@ def fetch_live_meta_ads_data(project_id, act_id, cookie_str, access_token, start
         with urllib.request.urlopen(req, timeout=timeout_sec, context=ctx) as resp:
             return json.loads(resp.read().decode("utf-8"))
 
-    def graph_get_all_pages(first_url, hdrs, timeout_sec=7, max_extra_pages=2, first_payload=None):
+    def graph_get_all_pages_ex(first_url, hdrs, timeout_sec=7, max_extra_pages=2, first_payload=None):
         all_items = []
         payload_cur = first_payload if first_payload is not None else graph_get_json(first_url, hdrs, timeout_sec)
         all_items.extend(payload_cur.get("data") or [])
@@ -534,7 +547,11 @@ def fetch_live_meta_ads_data(project_id, act_id, cookie_str, access_token, start
                 pages_left -= 1
             except Exception:
                 break
-        return all_items
+        return all_items, bool(next_url)
+
+    def graph_get_all_pages(first_url, hdrs, timeout_sec=7, max_extra_pages=2, first_payload=None):
+        items, _ = graph_get_all_pages_ex(first_url, hdrs, timeout_sec, max_extra_pages, first_payload)
+        return items
 
     def try_fetch_with_token(tok):
         graph_url = (
@@ -653,7 +670,44 @@ def fetch_live_meta_ads_data(project_id, act_id, cookie_str, access_token, start
         f"https://graph.facebook.com/v21.0/{act_id}/ads"
         f"?fields={urllib.parse.quote(ad_meta_fields)}&limit=250&access_token={urllib.parse.quote(token)}"
     )
-    ads_data = graph_get_all_pages(ads_first_url, headers, 7, max_extra_pages=2, first_payload=payload)
+    ads_data, ads_truncated = graph_get_all_pages_ex(
+        ads_first_url, headers, 7, max_extra_pages=5, first_payload=payload
+    )
+    ads_by_id = {}
+    for item in ads_data:
+        aid_val = str(item.get("id") or "")
+        if aid_val and aid_val not in ads_by_id:
+            ads_by_id[aid_val] = item
+
+    # On large accounts (150+ campaigns / thousands of historical paused ads) where /ads pagination was capped,
+    # explicitly fetch all currently enabled / billing-issue ads so active Ad Sets are never missed!
+    if ads_truncated:
+        active_filter = json.dumps([{
+            "field": "effective_status",
+            "operator": "IN",
+            "value": [
+                "ACTIVE",
+                "WITH_ISSUES",
+                "PENDING_BILLING_INFO",
+                "PENDING_REVIEW",
+                "IN_PROCESS",
+                "PREAPPROVED"
+            ]
+        }])
+        active_ads_url = (
+            f"https://graph.facebook.com/v21.0/{act_id}/ads"
+            f"?fields={urllib.parse.quote(ad_meta_fields)}"
+            f"&filtering={urllib.parse.quote(active_filter)}"
+            f"&limit=250&access_token={urllib.parse.quote(token)}"
+        )
+        try:
+            for item in graph_get_all_pages(active_ads_url, headers, 7, max_extra_pages=3):
+                aid_val = str(item.get("id") or "")
+                if aid_val and aid_val not in ads_by_id:
+                    ads_by_id[aid_val] = item
+                    ads_data.append(item)
+        except Exception:
+            pass
 
     # Lightweight Account-Level Insights at Ad granularity (only ads with activity in [start_date, end_date])
     curr_insights_map = {}
@@ -664,12 +718,33 @@ def fetch_live_meta_ads_data(project_id, act_id, cookie_str, access_token, start
         f"&limit=300&access_token={urllib.parse.quote(token)}"
     )
     try:
-        for ins_row in graph_get_all_pages(curr_ins_url, headers, 8, max_extra_pages=2):
+        for ins_row in graph_get_all_pages(curr_ins_url, headers, 8, max_extra_pages=4):
             aid = str(ins_row.get("ad_id") or "")
             if aid:
                 curr_insights_map[aid] = ins_row
     except Exception:
         pass
+
+    # If any spending/active-in-period ads were beyond the initial /ads pages, fetch their exact metadata & AdSet budgets
+    if ads_truncated and curr_insights_map:
+        missing_insight_aids = [aid for aid in curr_insights_map.keys() if aid not in ads_by_id]
+        for start_idx in range(0, len(missing_insight_aids), 50):
+            chunk = missing_insight_aids[start_idx:start_idx + 50]
+            id_filter = json.dumps([{"field": "id", "operator": "IN", "value": chunk}])
+            by_id_url = (
+                f"https://graph.facebook.com/v21.0/{act_id}/ads"
+                f"?fields={urllib.parse.quote(ad_meta_fields)}"
+                f"&filtering={urllib.parse.quote(id_filter)}"
+                f"&limit=100&access_token={urllib.parse.quote(token)}"
+            )
+            try:
+                for item in graph_get_all_pages(by_id_url, headers, 7, max_extra_pages=1):
+                    aid_val = str(item.get("id") or "")
+                    if aid_val and aid_val not in ads_by_id:
+                        ads_by_id[aid_val] = item
+                        ads_data.append(item)
+            except Exception:
+                pass
 
     cmp_insights_map = {}
     if curr_insights_map:
@@ -799,6 +874,56 @@ def fetch_live_meta_ads_data(project_id, act_id, cookie_str, access_token, start
         try:
             for aset in graph_get_all_pages(adsets_url, headers, 7, max_extra_pages=1):
                 as_id = str(aset.get("id") or "")
+                camp_obj = aset.get("campaign") or {}
+                camp_id = str(aset.get("campaign_id") or camp_obj.get("id") or "")
+                status_key, delivery_label, budget_type, budget_val = resolve_three_tier_status_and_budget({
+                    "effective_status": aset.get("effective_status", "PAUSED"),
+                    "adset": aset,
+                    "campaign": camp_obj
+                })
+                rows.append(
+                    build_ad_row_entry(
+                        "",
+                        "",
+                        as_id,
+                        aset.get("name", ""),
+                        camp_id,
+                        camp_obj.get("name", ""),
+                        camp_obj.get("objective", ""),
+                        status_key,
+                        delivery_label,
+                        budget_type,
+                        budget_val,
+                        {},
+                        {}
+                    )
+                )
+        except Exception:
+            pass
+    elif ads_truncated:
+        # Supplement any enabled / billing-issue Ad Sets that currently have 0 child ads in ads_data
+        present_adset_ids = {str(r.get("adsetId") or "") for r in rows if r.get("adsetId")}
+        adset_meta_fields = (
+            "id,name,campaign_id,effective_status,configured_status,daily_budget,lifetime_budget,"
+            "campaign{id,name,objective,effective_status,daily_budget,lifetime_budget}"
+        )
+        act_adset_filter = json.dumps([{
+            "field": "effective_status",
+            "operator": "IN",
+            "value": ["ACTIVE", "WITH_ISSUES", "PENDING_BILLING_INFO"]
+        }])
+        act_adsets_url = (
+            f"https://graph.facebook.com/v21.0/{act_id}/adsets"
+            f"?fields={urllib.parse.quote(adset_meta_fields)}"
+            f"&filtering={urllib.parse.quote(act_adset_filter)}"
+            f"&limit=250&access_token={urllib.parse.quote(token)}"
+        )
+        try:
+            for aset in graph_get_all_pages(act_adsets_url, headers, 7, max_extra_pages=1):
+                as_id = str(aset.get("id") or "")
+                if not as_id or as_id in present_adset_ids:
+                    continue
+                present_adset_ids.add(as_id)
                 camp_obj = aset.get("campaign") or {}
                 camp_id = str(aset.get("campaign_id") or camp_obj.get("id") or "")
                 status_key, delivery_label, budget_type, budget_val = resolve_three_tier_status_and_budget({

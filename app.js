@@ -493,9 +493,152 @@ function computeProjectTotals(project) {
 
 function isActiveCampaignRow(ag) {
   if (!ag) return false;
+  if ((Number(ag.spend) || 0) > 0) return true;
   if (ag.status === "active") return true;
   const deliv = String(ag.delivery || "").toLowerCase();
-  return deliv.includes("đang hoạt động") || deliv === "active";
+  return (
+    deliv.includes("đang hoạt động") ||
+    deliv.includes("lỗi thanh toán") ||
+    deliv.includes("lỗi phân phối") ||
+    deliv === "active"
+  );
+}
+
+// Roll up 3-tier Ad rows into Ad Set (Nhóm quảng cáo) rows for Monitor Dashboard (View 1)
+function rollupAdGroupsByAdSet(adGroups, projMeta = null) {
+  const adsetMap = new Map();
+  for (const g of adGroups || []) {
+    if (!g) continue;
+    const projId = projMeta ? projMeta.id : (g._projectId || "");
+    const projName = projMeta ? projMeta.name : (g._projectName || "");
+    const accId = projMeta ? projMeta.accountId : (g._accountId || "");
+    const accName = projMeta ? projMeta.accountName : (g._accountName || "");
+    const asName = getAdItemAdSetName(g);
+    const cKey = normKeyPart(g.campaignId || g.campaignName);
+    const asKey = `${projId}||${cKey}||${String(g.adsetId || "")}||${normKeyPart(asName)}`;
+    const uiAdsetKey = getAdItemAdSetKey(g);
+
+    if (!adsetMap.has(asKey)) {
+      adsetMap.set(asKey, {
+        id: g.adsetId ? `adset_${g.adsetId}` : (g.id || uiAdsetKey),
+        _adsetKey: uiAdsetKey,
+        _projectId: projId,
+        _projectName: projName,
+        _accountId: accId,
+        _accountName: accName,
+        campaignId: g.campaignId || "",
+        campaignName: g.campaignName || "",
+        adsetId: g.adsetId || "",
+        adsetName: asName,
+        adId: "",
+        adName: "",
+        name: asName,
+        objective: g.objective || "",
+        attributionSetting: g.attributionSetting || "7 ngày click hoặc 1 ngày xem",
+        resultType: g.resultType || "Lượt bắt đầu trò chuyện",
+        budgetType: g.budgetType || "Ngân sách nhóm QC",
+        budget: Number(g.budget) || 0,
+        status: g.status || "paused",
+        delivery: g.delivery || "Đang tắt",
+        messages: 0,
+        orders: 0,
+        gmv: 0,
+        engagement: 0,
+        impressions: 0,
+        reach: 0,
+        spend: 0,
+        prevSpend: 0,
+        prevMessages: 0,
+        prevGmv: 0,
+        prevEngagement: 0,
+        prevReach: 0,
+        prevImpressions: 0,
+        cpm: 0,
+        ctr: 0,
+        cpc: 0,
+        includeInReport: false,
+        _cpcClicks: 0,
+        _ctrClicks: 0,
+        _childAdIds: [],
+        _childAdNames: []
+      });
+    }
+
+    const entry = adsetMap.get(asKey);
+    const bVal = Number(g.budget) || 0;
+    if (bVal > entry.budget) {
+      entry.budget = bVal;
+      entry.budgetType = g.budgetType || entry.budgetType;
+    }
+
+    const gDelivLow = String(g.delivery || "").toLowerCase();
+    const eDelivLow = String(entry.delivery || "").toLowerCase();
+    if (g.status === "active") {
+      entry.status = "active";
+      if (
+        gDelivLow.includes("đang hoạt động") ||
+        eDelivLow.includes("đang tắt") ||
+        eDelivLow.includes("hoàn tất")
+      ) {
+        entry.delivery = g.delivery || "Đang hoạt động";
+      }
+    } else if (entry.status !== "active" && g.status === "review") {
+      entry.status = "review";
+      entry.delivery = g.delivery || "Đang xét duyệt";
+    }
+
+    const s = Number(g.spend) || 0;
+    const impVal = Number(g.impressions) || 0;
+    const cpcVal = Number(g.cpc) || 0;
+    const ctrVal = Number(g.ctr) || 0;
+
+    entry.messages += Number(g.messages) || 0;
+    entry.orders += Number(g.orders) || 0;
+    entry.gmv += Number(g.gmv) || 0;
+    entry.engagement += Number(g.engagement) || 0;
+    entry.impressions += impVal;
+    entry.reach += Number(g.reach) || 0;
+    entry.spend += s;
+
+    entry.prevSpend += Number(g.prevSpend) || 0;
+    entry.prevMessages += Number(g.prevMessages) || 0;
+    entry.prevGmv += Number(g.prevGmv) || 0;
+    entry.prevEngagement += Number(g.prevEngagement) || 0;
+    entry.prevReach += Number(g.prevReach) || 0;
+    entry.prevImpressions += Number(g.prevImpressions) || 0;
+
+    if (cpcVal > 0 && s > 0) {
+      entry._cpcClicks += s / cpcVal;
+    }
+    if (ctrVal > 0 && impVal > 0) {
+      entry._ctrClicks += (impVal * ctrVal) / 100;
+    }
+    if (g.includeInReport !== false) {
+      entry.includeInReport = true;
+    }
+    if (g.id) {
+      entry._childAdIds.push(g.id);
+    }
+    const childAdLabel = String(g.adName || "").trim();
+    if (childAdLabel && childAdLabel !== asName && !entry._childAdNames.includes(childAdLabel)) {
+      entry._childAdNames.push(childAdLabel);
+    }
+  }
+
+  return Array.from(adsetMap.values()).map((entry) => {
+    const spend = entry.spend;
+    const imp = entry.impressions;
+    const eng = entry.engagement;
+    entry.cpm = imp > 0 ? Math.round((spend / imp) * 1000) : 0;
+    entry.cpc = entry._cpcClicks > 0 ? Math.round(spend / entry._cpcClicks) : (eng > 0 ? Math.round(spend / eng) : 0);
+    entry.ctr =
+      imp > 0 && entry._ctrClicks > 0
+        ? Number(((entry._ctrClicks / imp) * 100).toFixed(2))
+        : (imp > 0 && entry._cpcClicks > 0 ? Number(((entry._cpcClicks / imp) * 100).toFixed(2)) : 0);
+    delete entry._cpcClicks;
+    delete entry._ctrClicks;
+    return entry;
+  });
 }
 
 function filterAdGroupsByMonitorActivity(adGroups) {
@@ -535,14 +678,14 @@ function getMonitorViewContext() {
     for (const p of allProjects) {
       const acc = getAccountById(p.accountId);
       const accName = acc ? acc.name : p.accountId;
-      for (const ag of p.adGroups || []) {
-        rawGroups.push({
-          ...ag,
-          _projectId: p.id,
-          _projectName: p.name,
-          _accountId: p.accountId,
-          _accountName: accName
-        });
+      const rolledForProj = rollupAdGroupsByAdSet(p.adGroups || [], {
+        id: p.id,
+        name: p.name,
+        accountId: p.accountId,
+        accountName: accName
+      });
+      for (const ag of rolledForProj) {
+        rawGroups.push(ag);
       }
       for (const d of p.dailyMetrics || []) {
         allDaily.push({
@@ -588,13 +731,12 @@ function getMonitorViewContext() {
   const project = allProjects.find((p) => p.id === monitorScope) || allProjects[0];
   const acc = getAccountById(project.accountId);
   const accName = acc ? acc.name : project.accountId;
-  const rawGroups = (project.adGroups || []).map((ag) => ({
-    ...ag,
-    _projectId: project.id,
-    _projectName: project.name,
-    _accountId: project.accountId,
-    _accountName: accName
-  }));
+  const rawGroups = rollupAdGroupsByAdSet(project.adGroups || [], {
+    id: project.id,
+    name: project.name,
+    accountId: project.accountId,
+    accountName: accName
+  });
   const decoratedGroups = filterAdGroupsByMonitorActivity(rawGroups);
   const activeOnlyCount = rawGroups.filter(isActiveCampaignRow).length;
   const totals = computeTotalsFromAdGroups(decoratedGroups);
@@ -731,9 +873,12 @@ function renderScopeSwitcherBars() {
   const totalRawInScope = ctx ? ctx.totalRawCount : 0;
   const activeInScope = ctx ? ctx.activeOnlyCount : 0;
 
-  const totalCampaigns = projects.reduce((s, p) => s + filterAdGroupsByMonitorActivity(p.adGroups).length, 0);
+  const totalCampaigns = projects.reduce(
+    (s, p) => s + filterAdGroupsByMonitorActivity(rollupAdGroupsByAdSet(p.adGroups || [])).length,
+    0
+  );
   const totalSpendAll = projects.reduce(
-    (s, p) => s + computeTotalsFromAdGroups(filterAdGroupsByMonitorActivity(p.adGroups)).spend,
+    (s, p) => s + computeTotalsFromAdGroups(filterAdGroupsByMonitorActivity(rollupAdGroupsByAdSet(p.adGroups || []))).spend,
     0
   );
 
@@ -742,13 +887,13 @@ function renderScopeSwitcherBars() {
       ? ""
       : `
       <div class="activity-filter-divider"></div>
-      <span style="font-size: 11.5px; font-weight: 600; color: var(--color-warm-gray); margin-right: 2px;">Lọc camp:</span>
-      <button type="button" class="scope-pill ${monitorActivityFilter === "all" ? "active" : ""}" onclick="setMonitorActivityFilter('all')" title="Hiển thị toàn bộ chiến dịch (bao gồm cả đang tắt / đã hoàn tất)">
-        <span>📋 Full list camp</span>
+      <span style="font-size: 11.5px; font-weight: 600; color: var(--color-warm-gray); margin-right: 2px;">Lọc nhóm:</span>
+      <button type="button" class="scope-pill ${monitorActivityFilter === "all" ? "active" : ""}" onclick="setMonitorActivityFilter('all')" title="Hiển thị toàn bộ nhóm quảng cáo (bao gồm cả đang tắt / đã hoàn tất)">
+        <span>📋 Full list nhóm QC</span>
         <span class="scope-pill-meta">(${totalRawInScope})</span>
       </button>
-      <button type="button" class="scope-pill ${monitorActivityFilter === "active_only" ? "active-green" : ""}" onclick="setMonitorActivityFilter('active_only')" title="Chỉ hiển thị các chiến dịch đang hoạt động trên toàn bảng giám sát">
-        <span>🟢 Chỉ camp đang hoạt động</span>
+      <button type="button" class="scope-pill ${monitorActivityFilter === "active_only" ? "active-green" : ""}" onclick="setMonitorActivityFilter('active_only')" title="Chỉ hiển thị các nhóm quảng cáo đang hoạt động / có chi tiêu trong kỳ">
+        <span>🟢 Chỉ đang hoạt động</span>
         <span class="scope-pill-meta">(${activeInScope})</span>
       </button>
     `;
@@ -760,17 +905,17 @@ function renderScopeSwitcherBars() {
       <span style="font-size: 11.5px; font-weight: 600; color: var(--color-warm-gray); margin-right: 4px;">Chế độ xem:</span>
       <button type="button" class="scope-pill ${monitorScope === "__ALL__" ? "active" : ""}" onclick="onSelectMonitorScope('__ALL__')">
         <span>📊 Xem Tổng (Tất cả ${projects.length} dự án)</span>
-        <span class="scope-pill-meta">· ${totalCampaigns} camp · ${fmtVN(totalSpendAll)}đ</span>
+        <span class="scope-pill-meta">· ${totalCampaigns} nhóm · ${fmtVN(totalSpendAll)}đ</span>
       </button>
       ${projects
         .map((p) => {
-          const filtered = filterAdGroupsByMonitorActivity(p.adGroups);
+          const filtered = filterAdGroupsByMonitorActivity(rollupAdGroupsByAdSet(p.adGroups || []));
           const pt = computeTotalsFromAdGroups(filtered);
           const campCnt = filtered.length;
           return `
           <button type="button" class="scope-pill ${monitorScope === p.id ? "active" : ""}" onclick="onSelectMonitorScope('${escapeHtml(p.id)}')">
             <span>📁 ${escapeHtml(p.name)}</span>
-            <span class="scope-pill-meta">· ${campCnt} camp · ${fmtVN(pt.spend)}đ</span>
+            <span class="scope-pill-meta">· ${campCnt} nhóm · ${fmtVN(pt.spend)}đ</span>
           </button>
         `;
         })
@@ -1105,14 +1250,16 @@ async function fetchMetaGraphDirectlyFromBrowser(actId, token, startVal, endVal,
   const extractActs = (insObj) => {
     const acts = insObj?.actions || [];
     const vals = insObj?.action_values || [];
-    let messages = 0, engagement = 0, orders = 0, gmv = 0;
+    let msgStarted = 0, msgConnFallback = 0, engagement = 0, orders = 0, gmv = 0;
     for (const a of acts) {
       const t = a.action_type || "";
       const v = Math.round(Number(a.value) || 0);
-      if (t.includes("messaging_conversation_started") || t.includes("total_messaging_connection")) messages = Math.max(messages, v);
+      if (t.includes("messaging_conversation_started")) msgStarted = Math.max(msgStarted, v);
+      else if (t.includes("total_messaging_connection")) msgConnFallback = Math.max(msgConnFallback, v);
       else if (t === "post_engagement" || t === "page_engagement") engagement = Math.max(engagement, v);
       else if (t.includes("purchase")) orders = Math.max(orders, v);
     }
+    const messages = msgStarted > 0 ? msgStarted : msgConnFallback;
     for (const av of vals) {
       if ((av.action_type || "").includes("purchase")) gmv = Math.max(gmv, Math.round(Number(av.value) || 0));
     }
@@ -1129,9 +1276,30 @@ async function fetchMetaGraphDirectlyFromBrowser(actId, token, startVal, endVal,
     const adEff = String(item.effective_status || "PAUSED").toUpperCase();
     const adsetEff = String(adsetObj.effective_status || "ACTIVE").toUpperCase();
     const campEff = String(campObj.effective_status || "ACTIVE").toUpperCase();
+    const statuses = [adEff, adsetEff, campEff];
+    const isPausedAny = statuses.some((s) => s.includes("PAUSED"));
+    const isDoneAny = statuses.some((s) => s === "COMPLETED" || s === "ARCHIVED" || s === "DELETED");
     const isActiveAll = adEff === "ACTIVE" && adsetEff === "ACTIVE" && campEff === "ACTIVE";
-    const statusKey = isActiveAll ? "active" : (adEff === "COMPLETED" || adEff === "ARCHIVED" ? "completed" : "paused");
-    const deliveryLabel = statusKey === "active" ? "Đang hoạt động" : (statusKey === "completed" ? "Đã hoàn tất" : "Đang tắt");
+    const hasBillingIssue = statuses.some((s) => s === "PENDING_BILLING_INFO");
+    const hasDeliveryIssue = statuses.some((s) => s === "WITH_ISSUES");
+    let statusKey = "paused";
+    let deliveryLabel = "Đang tắt";
+    if (isPausedAny) {
+      statusKey = "paused";
+      deliveryLabel = "Đang tắt";
+    } else if (isDoneAny) {
+      statusKey = "completed";
+      deliveryLabel = "Đã hoàn tất";
+    } else if (isActiveAll) {
+      statusKey = "active";
+      deliveryLabel = "Đang hoạt động";
+    } else if (hasBillingIssue) {
+      statusKey = "active";
+      deliveryLabel = "Lỗi thanh toán";
+    } else if (hasDeliveryIssue) {
+      statusKey = "active";
+      deliveryLabel = "Lỗi thanh toán / Phân phối";
+    }
     const lifeB = Math.round(Number(adsetObj.lifetime_budget) || Number(campObj.lifetime_budget) || 0);
     const dailyB = Math.round(Number(adsetObj.daily_budget) || Number(campObj.daily_budget) || 0);
     const adName = item.name || "";
@@ -1545,7 +1713,7 @@ function renderMonitorDashboard() {
     }
     allSummaryTbody.innerHTML = projects
       .map((p) => {
-        const filteredRows = filterAdGroupsByMonitorActivity(p.adGroups);
+        const filteredRows = filterAdGroupsByMonitorActivity(rollupAdGroupsByAdSet(p.adGroups || []));
         const pt = computeTotalsFromAdGroups(filteredRows);
         const acc = getAccountById(p.accountId);
         return `
@@ -1685,9 +1853,14 @@ function renderMonitorDashboard() {
   const statusFilter = document.getElementById("table-status-filter")?.value || "all";
 
   const filteredGroups = adGroups.filter((ag) => {
-    if (statusFilter !== "all" && ag.status !== statusFilter) return false;
+    if (statusFilter === "active") {
+      if (!isActiveCampaignRow(ag)) return false;
+    } else if (statusFilter !== "all" && ag.status !== statusFilter) {
+      return false;
+    }
     if (searchQuery) {
-      const hay = `${ag._projectName || ""} ${ag._accountName || ""} ${ag.campaignName || ""} ${ag.name || ""}`.toLowerCase();
+      const childHay = (ag._childAdNames || []).join(" ");
+      const hay = `${ag._projectName || ""} ${ag._accountName || ""} ${ag.campaignName || ""} ${ag.adsetName || ""} ${ag.name || ""} ${childHay}`.toLowerCase();
       if (!hay.includes(searchQuery)) return false;
     }
     return true;
@@ -1769,10 +1942,13 @@ function renderMonitorDashboard() {
                 : ""
             }
             <td style="min-width: 210px; font-weight: 500; color: var(--color-ink-black);">
+              <div>📁 ${escapeHtml(ag.adsetName || ag.name || "—")}</div>
               ${
-                ag.adsetName && ag.adName && ag.adsetName !== ag.adName
-                  ? `<div style="font-size: 11px; color: var(--color-warm-gray); font-weight: 400;">📁 ${escapeHtml(ag.adsetName)}</div><div>📄 ${escapeHtml(ag.adName)}</div>`
-                  : escapeHtml(ag.name || "—")
+                Array.isArray(ag._childAdNames) && ag._childAdNames.length > 0
+                  ? `<div style="font-size: 11px; color: var(--color-warm-gray); font-weight: 400; margin-top: 2px;">📄 ${ag._childAdNames.length} bài QC: ${escapeHtml(ag._childAdNames.slice(0, 2).join(", "))}${ag._childAdNames.length > 2 ? "..." : ""}</div>`
+                  : (ag.adsetName && ag.adName && ag.adsetName !== ag.adName
+                      ? `<div style="font-size: 11px; color: var(--color-warm-gray); font-weight: 400; margin-top: 2px;">📄 ${escapeHtml(ag.adName)}</div>`
+                      : "")
               }
             </td>
             ${
@@ -1851,7 +2027,7 @@ function renderMonitorDashboard() {
                 : ""
             }
             <td class="text-center">
-              <input type="checkbox" ${isIncluded ? "checked" : ""} onchange="toggleAdGroupInclude('${escapeHtml(ag.id)}', this.checked, '${escapeHtml(ag._projectId)}')" title="Tích chọn để đưa chiến dịch này vào bảng Trang 1 PDF" />
+              <input type="checkbox" ${isIncluded ? "checked" : ""} onchange="toggleAdGroupInclude(decodeURIComponent('${encodeJsAttrArg(ag._adsetKey || ag.id)}'), this.checked, decodeURIComponent('${encodeJsAttrArg(ag._projectId)}'))" title="Tích chọn để đưa nhóm quảng cáo này vào bảng Trang 1 PDF" />
             </td>
           </tr>
         `;
@@ -2010,7 +2186,13 @@ function renderMultiProjectRadar(ctx = null) {
   for (const proj of scopedProjects) {
     const acc = getAccountById(proj.accountId);
     const accLabel = acc ? `${acc.name} (${acc.id})` : proj.accountId;
-    const scopedAdGroups = filterAdGroupsByMonitorActivity(proj.adGroups || []);
+    const rolledAdSets = rollupAdGroupsByAdSet(proj.adGroups || [], {
+      id: proj.id,
+      name: proj.name,
+      accountId: proj.accountId,
+      accountName: acc ? acc.name : proj.accountId
+    });
+    const scopedAdGroups = filterAdGroupsByMonitorActivity(rolledAdSets);
     const projTotals = computeTotalsFromAdGroups(scopedAdGroups);
     const avgCpr = projTotals.cpr || 50000;
 
@@ -2027,7 +2209,8 @@ function renderMultiProjectRadar(ctx = null) {
       const cpm = Number(ag.cpm) || 0;
       const cpr = messages > 0 ? Math.round(spend / messages) : 0;
       const roas = spend > 0 && gmv > 0 ? (gmv / spend).toFixed(1) : 0;
-      const codeSymbol = `${(proj.name || "PRJ").slice(0, 4).toUpperCase()}-C${idx + 1}`;
+      const codeSymbol = `${(proj.name || "PRJ").slice(0, 4).toUpperCase()}-N${idx + 1}`;
+      const displayAdSetName = ag.adsetName || ag.name || ag.campaignName || "—";
 
       // 1. Check Positive Criteria (Works for Messages/GMV, Post Engagement, and Brand Awareness objectives)
       let isPositive = false;
@@ -2035,7 +2218,7 @@ function renderMultiProjectRadar(ctx = null) {
 
       if (spend > 0) {
         if (messages >= 1 || gmv > 0) {
-          if (cpr === 0 || cpr <= avgCpr * 1.25 || Number(roas) >= 3) {
+          if (cpr === 0 || cpr <= avgCpr * 1.35 || Number(roas) >= 3) {
             isPositive = true;
             posHighlight =
               gmv > 0
@@ -2057,8 +2240,10 @@ function renderMultiProjectRadar(ctx = null) {
           projectId: proj.id,
           projectName: proj.name,
           accountLabel: accLabel,
-          campaignName: ag.campaignName || ag.name,
-          name: ag.name,
+          campaignName: ag.campaignName || "",
+          adsetName: displayAdSetName,
+          name: displayAdSetName,
+          delivery: ag.delivery,
           spend,
           messages,
           gmv,
@@ -2075,22 +2260,22 @@ function renderMultiProjectRadar(ctx = null) {
         continue;
       }
 
-      // 2. Check Negative Criteria (High CPC, Low CTR, High Spend 0 Results, or 0 Spend Paused/Stuck)
+      // 2. Check Negative Criteria (High CPC, Low CTR, High Spend 0 Results, Expensive CPR, or 0 Spend Paused/Stuck)
       let negReason = "";
       let severity = "medium";
 
       if (spend === 0) {
         negReason = `▼ 0đ chi tiêu (${ag.delivery}) · Kẹt/Tắt phân phối`;
         severity = "low";
+      } else if (cpr > avgCpr * 1.35) {
+        negReason = `▼ CP/KQ cao (${fmtVN(cpr)}đ/mess · +${fmtVN(messages)} tin nhắn)`;
+        severity = "high";
       } else if (cpc >= 5000 || (ctr > 0 && ctr < 0.25)) {
         negReason = `▼ CPC đắt (${fmtVN(cpc)}đ) · CTR thấp ${String(ctr).replace(".", ",")}% (${fmtVN(engagement)} TT)`;
         severity = "high";
-      } else if (spend > 50000 && messages === 0 && gmv === 0 && engagement < 15) {
-        negReason = `▼ Đã chi ${fmtVN(spend)}đ nhưng hiệu quả thấp (${fmtVN(engagement)} TT)`;
-        severity = "high";
-      } else if (cpr > avgCpr * 1.35) {
-        negReason = `▼ CP/KQ đắt (${fmtVN(cpr)}đ/mess)`;
-        severity = "high";
+      } else if (messages === 0 && gmv === 0) {
+        negReason = `▼ Đã chi ${fmtVN(spend)}đ nhưng chưa ra tin nhắn (${fmtVN(engagement)} TT)`;
+        severity = spend > 50000 ? "high" : "medium";
       }
 
       if (negReason) {
@@ -2099,8 +2284,9 @@ function renderMultiProjectRadar(ctx = null) {
           projectId: proj.id,
           projectName: proj.name,
           accountLabel: accLabel,
-          campaignName: ag.campaignName || ag.name,
-          name: ag.name,
+          campaignName: ag.campaignName || "",
+          adsetName: displayAdSetName,
+          name: displayAdSetName,
           spend,
           cpc,
           ctr,
@@ -2146,7 +2332,7 @@ function renderMultiProjectRadar(ctx = null) {
           (t) => `
         <div class="stock-ticker-item" onclick="onSelectProject('${escapeHtml(t.projectId)}')">
           <span class="stock-symbol">${escapeHtml(t.codeSymbol)}</span>
-          <span style="color: #e7e5e4; max-width: 170px; overflow: hidden; text-overflow: ellipsis;">${escapeHtml(t.campaignName)}</span>
+          <span style="color: #e7e5e4; max-width: 170px; overflow: hidden; text-overflow: ellipsis;">${escapeHtml(t.name || t.campaignName)}</span>
           <span class="${t.isUp ? "stock-up" : "stock-down"}">
             ${t.isUp ? `▲ CTR ${String(t.ctr).replace(".", ",")}% · CPC ${fmtVN(t.cpc)}đ` : `▼ ${t.spend > 0 ? `CPC ${fmtVN(t.cpc)}đ` : "0đ (Tắt)"}`}
           </span>
@@ -2177,8 +2363,18 @@ function renderMultiProjectRadar(ctx = null) {
           <div style="font-size: 11px; font-weight: 600; color: var(--color-ink-black); margin-top: 2px;">${escapeHtml(item.projectName)}</div>
           <div style="font-size: 10px; color: var(--color-warm-gray);">${escapeHtml(item.accountLabel)}</div>
         </td>
-        <td style="font-weight: 600; color: var(--color-ink-black); max-width: 220px;">
-          ${escapeHtml(item.campaignName)}
+        <td style="font-weight: 600; color: var(--color-ink-black); max-width: 240px;">
+          <div>${escapeHtml(item.name || item.campaignName)}</div>
+          ${
+            item.campaignName && item.campaignName !== item.name
+              ? `<div style="font-size: 11px; font-weight: 400; color: var(--color-warm-gray); margin-top: 2px;">Chiến dịch: ${escapeHtml(item.campaignName)}</div>`
+              : ""
+          }
+          ${
+            item.delivery && String(item.delivery).toLowerCase().includes("lỗi")
+              ? `<div style="font-size: 10.5px; font-weight: 500; color: #d97706; margin-top: 2px;">⚠ ${escapeHtml(item.delivery)}</div>`
+              : ""
+          }
         </td>
         <td class="text-right" style="color: var(--color-positive-green); font-weight: 700;">
           ${escapeHtml(item.highlight)}
@@ -2215,8 +2411,18 @@ function renderMultiProjectRadar(ctx = null) {
           <div style="font-size: 11px; font-weight: 600; color: var(--color-ink-black); margin-top: 2px;">${escapeHtml(item.projectName)}</div>
           <div style="font-size: 10px; color: var(--color-warm-gray);">${escapeHtml(item.accountLabel)}</div>
         </td>
-        <td style="font-weight: 600; color: var(--color-ink-black); max-width: 220px;">
-          ${escapeHtml(item.campaignName)}
+        <td style="font-weight: 600; color: var(--color-ink-black); max-width: 240px;">
+          <div>${escapeHtml(item.name || item.campaignName)}</div>
+          ${
+            item.campaignName && item.campaignName !== item.name
+              ? `<div style="font-size: 11px; font-weight: 400; color: var(--color-warm-gray); margin-top: 2px;">Chiến dịch: ${escapeHtml(item.campaignName)}</div>`
+              : ""
+          }
+          ${
+            item.delivery && String(item.delivery).toLowerCase().includes("lỗi")
+              ? `<div style="font-size: 10.5px; font-weight: 500; color: #d97706; margin-top: 2px;">⚠ ${escapeHtml(item.delivery)}</div>`
+              : ""
+          }
         </td>
         <td class="text-right" style="color: var(--color-negative-red); font-weight: 600;">
           ${escapeHtml(item.reason)}
@@ -2282,7 +2488,8 @@ function renderVisualCharts(ctx) {
             : isGood
             ? "var(--color-positive-green)"
             : "var(--color-negative-red)";
-        const rawLabel = isAll ? `[${g._projectName}] ${g.campaignName || g.name || ""}` : (g.campaignName || g.name || "");
+        const baseLabel = g.adsetName || g.name || g.campaignName || "";
+        const rawLabel = isAll ? `[${g._projectName}] ${baseLabel}` : baseLabel;
         const shortName = rawLabel.slice(0, 42);
 
         return `
@@ -2312,7 +2519,7 @@ function renderVisualCharts(ctx) {
         const hPct = eng > 0 ? Math.max(10, Math.round((eng / maxEng) * 100)) : 4;
         const isGood = eng >= 18 || ctr >= 2.0;
         const colColor = isGood ? "var(--color-positive-green)" : (eng > 0 ? "var(--color-negative-red)" : "var(--color-stone-muted)");
-        const label = (g.campaignName || g.name || "").slice(0, 13);
+        const label = (g.adsetName || g.name || g.campaignName || "").slice(0, 13);
         return `
         <div style="display: flex; flex-direction: column; align-items: center; gap: 5px; flex: 1;">
           <div style="font-size: 10.5px; font-weight: 700; color: ${isGood ? "var(--color-positive-green)" : "var(--color-warm-gray)"};">
@@ -2483,14 +2690,23 @@ function toggleAdGroupStatus(agId) {
   showToast(`Đã chuyển trạng thái nhóm sang: ${ag.delivery}`);
 }
 
-function toggleAdGroupInclude(agId, checked, projectId = "") {
+function toggleAdGroupInclude(agIdOrKey, checked, projectId = "") {
   const project = projectId
     ? (appState.projects || []).find((p) => p.id === projectId)
     : getCurrentProject();
   if (!project) return;
-  const ag = (project.adGroups || []).find((g) => g.id === agId);
-  if (!ag) return;
-  ag.includeInReport = checked;
+  let matched = false;
+  for (const g of project.adGroups || []) {
+    if (
+      g.id === agIdOrKey ||
+      getAdItemAdSetKey(g) === agIdOrKey ||
+      (g.adsetId && `adset_${g.adsetId}` === agIdOrKey)
+    ) {
+      g.includeInReport = checked;
+      matched = true;
+    }
+  }
+  if (!matched) return;
   persistState();
   renderAll();
 }

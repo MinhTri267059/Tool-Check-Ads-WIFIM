@@ -809,7 +809,26 @@ def sync_full_state_to_db(state):
                 )
 
             # Upsert daily insights rows into campaign_daily_insights fact table
-            for d in p.get("dailyMetrics") or []:
+            daily_metrics_in = p.get("dailyMetrics") or []
+            has_three_tier_daily = any(
+                str(d.get("adId") or "").strip() or str(d.get("adsetId") or "").strip()
+                for d in daily_metrics_in
+            )
+            if has_three_tier_daily:
+                # Purge stale legacy 1-tier (campaign-only) daily rows on dates now covered by 3-tier insights
+                covered_dates = sorted({
+                    str(d.get("isoDate") or "").strip()
+                    for d in daily_metrics_in
+                    if str(d.get("isoDate") or "").strip()
+                })
+                if covered_dates:
+                    ph = ",".join("?" for _ in covered_dates)
+                    conn.execute(
+                        f"DELETE FROM campaign_daily_insights WHERE project_id = ? AND ad_id = '' AND adset_id = '' AND iso_date IN ({ph})",
+                        [pid, *covered_dates]
+                    )
+
+            for d in daily_metrics_in:
                 iso_d = d.get("isoDate") or ""
                 vn_d = d.get("date") or ""
                 if not iso_d and vn_d and "/" in vn_d:

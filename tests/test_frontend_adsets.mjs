@@ -21,6 +21,7 @@ function loadAppContext() {
     classList: { toggle() {}, add() {}, remove() {} },
     setSelectionRange() {},
     focus() {},
+    appendChild() {},
     remove() {}
   });
   const context = {
@@ -389,4 +390,86 @@ test("picker inline handlers survive quotes/backslashes in names", () => {
   }
   const keys = calls.map((c) => c[0]);
   assert.ok(keys.includes("Camp 'B' \"q\""), JSON.stringify(keys));
+});
+
+test("Monitor View 1 rolls up 3-tier ads into 3 distinct Ad Sets, keeps spending/billing-issue Ad Sets under active_only, and renders all 3 Ad Set names in Radar", () => {
+  const ctx = loadAppContext();
+  const campName = "Page Cát Tường Minh_BỘ ĐỘI XUẤT NGŨ: SỬ DỤNG THẺ NGHỀ NGAY KẺO PHÍ!";
+  const sampleState = {
+    accounts: [{ id: "act_408844772592913", name: "Lái xe Cát Tường Minh", authMethod: "cookie" }],
+    projects: [
+      {
+        id: "proj_laixe",
+        name: "LÁI XE CÁT TƯỜNG MINH",
+        accountId: "act_408844772592913",
+        dateRange: "14/12/2026 00:00 – 14/12/2026 23:59",
+        adGroups: [
+          {
+            id: "ad_1", adId: "1", adName: "Bài 1",
+            adsetId: "as_1", adsetName: "W_GẦN CUỐI NĂM RỒI, BẠN ĐÃ NGHĨ ĐẾN VIỆC NÂNG CẤP BẰNG",
+            campaignId: "c_1", campaignName: campName, name: "Bài 1",
+            status: "active", delivery: "Lỗi thanh toán", budget: 325581, budgetType: "Hàng ngày",
+            spend: 345088, messages: 4, impressions: 5205, reach: 3712, engagement: 120, cpc: 2800, ctr: 1.2, includeInReport: true
+          },
+          {
+            id: "ad_2", adId: "2", adName: "Bài 2",
+            adsetId: "as_2", adsetName: "W_BỘ ĐỘI XUẤT NGŨ: SỬ DỤNG THẺ NGHỀ NGAY KẺO PHÍ!",
+            campaignId: "c_1", campaignName: campName, name: "Bài 2",
+            status: "active", delivery: "Lỗi thanh toán / Phân phối", budget: 325581, budgetType: "Hàng ngày",
+            spend: 330755, messages: 2, impressions: 13108, reach: 9919, engagement: 180, cpc: 2600, ctr: 1.3, includeInReport: true
+          },
+          {
+            id: "ad_3a", adId: "3a", adName: "Bài 3A",
+            adsetId: "as_3", adsetName: "MÀU ÁO LÍNH - HÀNH TRANG LẬP NGHIỆP 2027",
+            campaignId: "c_1", campaignName: campName, name: "Bài 3A",
+            status: "active", delivery: "Lỗi thanh toán", budget: 325581, budgetType: "Hàng ngày",
+            spend: 300000, messages: 9, impressions: 9000, reach: 6000, engagement: 210, cpc: 2400, ctr: 1.5, includeInReport: true
+          },
+          {
+            // Second child ad in same Ad Set as_3 that spent 112,507đ on 14/12 then was paused
+            id: "ad_3b", adId: "3b", adName: "Bài 3B (Tắt cuối ngày)",
+            adsetId: "as_3", adsetName: "MÀU ÁO LÍNH - HÀNH TRANG LẬP NGHIỆP 2027",
+            campaignId: "c_1", campaignName: campName, name: "Bài 3B (Tắt cuối ngày)",
+            status: "paused", delivery: "Đang tắt", budget: 325581, budgetType: "Hàng ngày",
+            spend: 112507, messages: 3, impressions: 3898, reach: 2759, engagement: 90, cpc: 2500, ctr: 1.4, includeInReport: true
+          },
+          {
+            id: "ad_4", adId: "4", adName: "Bài 4",
+            adsetId: "as_4", adsetName: "W_Nhà giáo VN",
+            campaignId: "c_1", campaignName: campName, name: "Bài 4",
+            status: "paused", delivery: "Đang tắt", budget: 125581, budgetType: "Hàng ngày",
+            spend: 0, messages: 0, impressions: 0, reach: 0, engagement: 0, cpc: 0, ctr: 0, includeInReport: true
+          },
+          {
+            id: "ad_5", adId: "5", adName: "Bài 5",
+            adsetId: "as_5", adsetName: "ĐÀO TẠO LÁI XE HẠNG B1/B2 CHỈ TỪ 18 TRIỆU",
+            campaignId: "c_1", campaignName: campName, name: "Bài 5",
+            status: "paused", delivery: "Đang tắt", budget: 150000, budgetType: "Hàng ngày",
+            spend: 0, messages: 0, impressions: 0, reach: 0, engagement: 0, cpc: 0, ctr: 0, includeInReport: true
+          }
+        ],
+        dailyMetrics: []
+      }
+    ]
+  };
+  ctx.__sample = sampleState;
+  vm.runInNewContext("appState.accounts = __sample.accounts; appState.projects = __sample.projects;", ctx);
+
+  ctx.onSelectMonitorScope("proj_laixe");
+  const mctx = ctx.getMonitorViewContext();
+  assert.equal(mctx.totalRawCount, 5, "Full list should count 5 Ad Sets (Nhóm quảng cáo), not 6 child ads");
+  assert.equal(mctx.activeOnlyCount, 3, "Active filter should count 3 running/spending Ad Sets");
+  assert.equal(mctx.adGroups.length, 3, "Monitor should display all 3 active/spending Ad Sets");
+  assert.equal(mctx.totals.spend, 1088350, "Total spend must include paused child ad_3b that spent 112,507đ in the period");
+  assert.equal(mctx.totals.messages, 18);
+
+  const posHtml = ctx.document.getElementById("positive-campaigns-list").innerHTML;
+  const negHtml = ctx.document.getElementById("negative-campaigns-list").innerHTML;
+  const combinedRadar = posHtml + "\n" + negHtml;
+  assert.ok(combinedRadar.includes("W_GẦN CUỐI NĂM RỒI"), "Radar must display Ad Set 1 name");
+  assert.ok(combinedRadar.includes("W_BỘ ĐỘI XUẤT NGŨ"), "Radar must display Ad Set 2 name");
+  assert.ok(combinedRadar.includes("MÀU ÁO LÍNH - HÀNH TRANG LẬP NGHIỆP 2027"), "Radar must display Ad Set 3 name");
+
+  const tfootHtml = ctx.document.getElementById("monitor-adgroups-tfoot").innerHTML;
+  assert.ok(tfootHtml.includes("976.743đ"), `AdSet budget 325,581 * 3 = 976,743đ must not be multiplied by child ads: ${tfootHtml}`);
 });
