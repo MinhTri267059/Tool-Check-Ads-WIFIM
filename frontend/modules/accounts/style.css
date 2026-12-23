@@ -1,0 +1,153 @@
+/* ==========================================================================
+   Accounts & Projects Module (/accounts) — Seline Editorial Styles
+   ========================================================================== */
+
+.accounts-module {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.accounts-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+
+.accounts-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 28px;
+}
+
+@media (max-width: 960px) {
+  .accounts-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.account-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.account-card-expired {
+  border-color: var(--color-signal-err-border);
+}
+
+.account-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.account-tags-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.account-cookie-preview {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--color-warm-gray);
+  background-color: var(--color-stone-canvas);
+  border: 1px solid var(--color-stone-border);
+  border-radius: 4px;
+  padding: 2px 8px;
+}
+
+.account-meta-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--color-stone-border);
+  border-bottom: 1px solid var(--color-stone-border);
+}
+
+@media (max-width: 640px) {
+  .account-meta-strip {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+}
+
+.account-meta-val {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--color-ink-black);
+  margin-top: 3px;
+}
+
+.account-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.account-linked-list {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.account-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.accounts-table-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+
+.accounts-guide-details {
+  padding: 16px 20px;
+}
+
+.accounts-guide-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.accounts-guide-summary::-webkit-details-marker {
+  display: none;
+}
+
+.accounts-guide-details[open] .accounts-guide-summary .seline-icon {
+  transform: rotate(180deg);
+}
+
+.accounts-guide-summary .seline-icon {
+  transition: transform 0.15s ease;
+}
+
+.accounts-guide-ol {
+  padding-left: 18px;
+  font-size: 12.5px;
+  color: var(--color-ink-black);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}

@@ -1,0 +1,602 @@
+/* ==========================================================================
+   Printable A4 Report Styles (Classic WIFIM Green & Modern Seline Editorial)
+   100% Local Be Vietnam Pro Typography + Tabular Numerals + SVG Chart Blocks
+   ========================================================================== */
+
+.pdf-preview-shell {
+  background-color: var(--color-stone-canvas, #fafaf9);
+  border: 1px solid var(--color-stone-border, #e8e6e5);
+  border-radius: var(--radius-feature-card, 16px);
+  padding: var(--spacing-24, 24px);
+  box-shadow: var(--shadow-xl, 0 12px 45px rgba(17, 12, 46, 0.12));
+}
+
+.pdf-a4-sheet {
+  box-sizing: border-box;
+  background-color: #ffffff;
+  color: var(--color-ink-black, #0c0a09);
+  max-width: 840px;
+  margin: 0 auto;
+  padding: 36px 40px;
+  border: 1px solid var(--color-stone-border, #e8e6e5);
+  border-radius: 6px;
+  font-family: var(--font-sans, "Be Vietnam Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+.pdf-a4-sheet *,
+.pdf-a4-sheet *::before,
+.pdf-a4-sheet *::after {
+  box-sizing: border-box;
+}
+
+.pdf-theme-classic,
+.pdf-theme-modern {
+  font-family: var(--font-sans, "Be Vietnam Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
+}
+
+.pdf-page-divider {
+  margin: 32px 0 24px;
+  border-top: 2px dashed var(--color-stone-muted, #d6d3d1);
+  position: relative;
+  text-align: center;
+}
+
+.pdf-page-divider span {
+  position: relative;
+  top: -11px;
+  background: #ffffff;
+  padding: 0 12px;
+  font-family: var(--font-sans, "Be Vietnam Pro", sans-serif);
+  font-size: 11px;
+  color: var(--color-warm-gray, #78716c);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.pdf-doc-header {
+  margin-bottom: 14px;
+}
+
+.pdf-generated-meta {
+  font-size: 11.5px;
+  color: var(--color-warm-gray, #78716c);
+  font-variant-numeric: tabular-nums;
+  margin-top: 4px;
+}
+
+.pdf-summary-boxes {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 8px;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.pdf-summary-box-value,
+.pdf-table td,
+.meta-table td,
+.pdf-charts-section {
+  font-variant-numeric: tabular-nums;
+}
+
+.pdf-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.2px;
+  margin-bottom: 16px;
+}
+
+.pdf-table th {
+  font-weight: 600;
+  padding: 8px 8px;
+  text-align: center;
+}
+
+.pdf-table th:first-child {
+  text-align: left;
+}
+
+.pdf-table td {
+  padding: 7.5px 8px;
+  text-align: center;
+  vertical-align: middle;
+}
+
+.pdf-table td:first-child {
+  text-align: left;
+}
+
+.pdf-eval-box {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+/* ==========================================================================
+   Theme 1: Classic WIFIM Green (.pdf-theme-classic)
+   ========================================================================== */
+
+.pdf-theme-classic .pdf-doc-header {
+  text-align: center;
+  margin-bottom: 16px;
+}
+
+.pdf-theme-classic .pdf-main-title {
+  text-align: center;
+  color: var(--pdf-green-dark, #147a3e);
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  text-transform: uppercase;
+  line-height: 1.25;
+  margin: 0 0 4px;
+}
+
+.pdf-theme-classic .pdf-date-subtitle {
+  text-align: center;
+  font-size: 13.5px;
+  color: #222222;
+  margin: 0;
+}
+
+.pdf-theme-classic .pdf-generated-meta {
+  text-align: center;
+}
+
+.pdf-theme-classic .pdf-summary-box {
+  background-color: var(--pdf-green-primary, #1a9e52);
+  color: #ffffff;
+  padding: 12px 8px;
+  border-radius: 2px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 82px;
+}
+
+.pdf-theme-classic .pdf-summary-box-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  line-height: 1.25;
+}
+
+.pdf-theme-classic .pdf-summary-box-value {
+  font-size: 20px;
+  font-weight: 700;
+  margin-top: 8px;
+}
+
+.pdf-theme-classic .pdf-vat-note {
+  font-size: 12.5px;
+  color: #222222;
+  margin-bottom: 14px;
+}
+
+.pdf-theme-classic .pdf-section-title {
+  color: var(--pdf-green-dark, #147a3e);
+  font-size: 16.5px;
+  font-weight: 700;
+  margin: 16px 0 10px;
+}
+
+.pdf-theme-classic .pdf-table th {
+  background-color: var(--pdf-green-primary, #1a9e52);
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.pdf-theme-classic .pdf-table td {
+  color: #111111;
+}
+
+.pdf-theme-classic .pdf-table tbody tr:nth-child(even) {
+  background-color: var(--pdf-green-stripe, #e8f5ee);
+}
+
+.pdf-theme-classic .pdf-table tbody tr:nth-child(odd) {
+  background-color: #ffffff;
+}
+
+.pdf-theme-classic .pdf-eval-box {
+  background-color: var(--pdf-green-stripe, #e8f5ee);
+  border-left: 4px solid var(--pdf-green-primary, #1a9e52);
+  padding: 13px 16px;
+  font-size: 13px;
+  color: #111111;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pdf-theme-classic .pdf-chart-title {
+  color: var(--pdf-green-dark, #147a3e);
+}
+
+/* ==========================================================================
+   Theme 2: Modern Seline Editorial (.pdf-theme-modern)
+   ========================================================================== */
+
+.pdf-theme-modern .pdf-doc-header {
+  text-align: left;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--color-stone-border, #e8e6e5);
+  margin-bottom: 14px;
+}
+
+.pdf-theme-modern .pdf-main-title {
+  text-align: left;
+  color: var(--color-ink-black, #0c0a09);
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  text-transform: uppercase;
+  line-height: 1.25;
+  margin: 0 0 4px;
+}
+
+.pdf-theme-modern .pdf-date-subtitle {
+  text-align: left;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-warm-gray, #78716c);
+  margin: 0;
+}
+
+.pdf-theme-modern .pdf-summary-box {
+  background-color: #ffffff;
+  border: 1px solid var(--color-stone-border, #e8e6e5);
+  border-top: 2px solid var(--color-soot, #1c1917);
+  border-radius: 8px;
+  color: var(--color-ink-black, #0c0a09);
+  padding: 11px 10px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 78px;
+}
+
+.pdf-theme-modern .pdf-summary-box:nth-child(2) {
+  border-top-color: var(--color-cyan-signal, #3ba6f1);
+}
+
+.pdf-theme-modern .pdf-summary-box-title {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--color-warm-gray, #78716c);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  line-height: 1.25;
+}
+
+.pdf-theme-modern .pdf-summary-box-value {
+  font-size: 19px;
+  font-weight: 600;
+  color: var(--color-ink-black, #0c0a09);
+  letter-spacing: -0.02em;
+  margin-top: 8px;
+}
+
+.pdf-theme-modern .pdf-vat-note {
+  font-size: 12px;
+  color: var(--color-warm-gray, #78716c);
+  margin-bottom: 14px;
+}
+
+.pdf-theme-modern .pdf-section-title {
+  color: var(--color-ink-black, #0c0a09);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  margin: 16px 0 8px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--color-stone-border, #e8e6e5);
+}
+
+.pdf-theme-modern .pdf-table {
+  border: 1px solid var(--color-stone-border, #e8e6e5);
+}
+
+.pdf-theme-modern .pdf-table th {
+  background-color: var(--color-stone-canvas, #fafaf9);
+  color: var(--color-warm-gray, #78716c);
+  font-size: 11px;
+  font-weight: 600;
+  border-bottom: 1px solid var(--color-stone-border, #e8e6e5);
+}
+
+.pdf-theme-modern .pdf-table td {
+  color: var(--color-ink-black, #0c0a09);
+  border-bottom: 1px solid var(--color-stone-border, #e8e6e5);
+}
+
+.pdf-theme-modern .pdf-table td:first-child {
+  font-weight: 500;
+}
+
+.pdf-theme-modern .pdf-table tbody tr:nth-child(even) {
+  background-color: var(--color-stone-canvas, #fafaf9);
+}
+
+.pdf-theme-modern .pdf-table tbody tr:nth-child(odd) {
+  background-color: #ffffff;
+}
+
+.pdf-theme-modern .pdf-eval-box {
+  background-color: var(--color-stone-canvas, #fafaf9);
+  border: 1px solid var(--color-stone-border, #e8e6e5);
+  border-left: 3px solid var(--color-cyan-signal, #3ba6f1);
+  border-radius: 6px;
+  padding: 12px 14px;
+  font-size: 12.5px;
+  color: var(--color-ink-black, #0c0a09);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+/* ==========================================================================
+   Embedded Synchronous SVG Charts Section (.pdf-charts-section)
+   ========================================================================== */
+
+.pdf-charts-section {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--color-stone-border, #e8e6e5);
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.pdf-charts-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.pdf-chart-box {
+  background-color: #ffffff;
+  border: 1px solid var(--color-stone-border, #e8e6e5);
+  border-radius: 8px;
+  padding: 10px 12px;
+  min-width: 0;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.pdf-chart-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-ink-black, #0c0a09);
+  margin-bottom: 6px;
+  line-height: 1.3;
+}
+
+.pdf-chart-svg {
+  width: 100%;
+  overflow: hidden;
+}
+
+.pdf-chart-svg svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+@media (max-width: 720px) {
+  .pdf-charts-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ==========================================================================
+   Meta Ads Manager Table (Page 2)
+   ========================================================================== */
+
+.meta-manager-frame {
+  border: 1px solid #dadde1;
+  border-radius: 6px;
+  background: #ffffff;
+  font-family: var(--font-sans, "Be Vietnam Pro", sans-serif);
+  font-size: 11px;
+  overflow-x: auto;
+}
+
+.meta-manager-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  background-color: #f5f6f7;
+  border-bottom: 1px solid #dadde1;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.meta-tab-badge {
+  background: #e4e6eb;
+  color: #050505;
+  padding: 4px 10px;
+  border-radius: 4px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.meta-tab-badge .pill-blue {
+  background: #1877f2;
+  color: #ffffff;
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-size: 10px;
+}
+
+.meta-create-btn {
+  background: #1a8d48;
+  color: #ffffff;
+  padding: 4px 10px;
+  border-radius: 4px;
+  font-weight: 600;
+  display: inline-block;
+}
+
+.meta-toggle-pill {
+  display: inline-block;
+  width: 22px;
+  height: 12px;
+  border-radius: 10px;
+  background: #ccd0d5;
+  position: relative;
+}
+
+.meta-toggle-pill.active {
+  background: #1877f2;
+}
+
+.meta-delivery-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: #8a8d91;
+  margin-right: 5px;
+  vertical-align: middle;
+}
+
+.meta-delivery-dot.active {
+  background: #1a9e52;
+}
+
+.meta-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 10.5px;
+}
+
+.meta-table th {
+  background: #f5f6f7;
+  color: #4b4f56;
+  font-weight: 600;
+  padding: 6px 8px;
+  border-bottom: 1px solid #dadde1;
+  border-right: 1px solid #ebedf0;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.meta-table th:nth-child(1),
+.meta-table th:nth-child(2),
+.meta-table th:nth-child(3),
+.meta-table th:nth-child(4) {
+  text-align: left;
+}
+
+.meta-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid #ebedf0;
+  border-right: 1px solid #ebedf0;
+  color: #1c1e21;
+  text-align: right;
+}
+
+.meta-table td:nth-child(1),
+.meta-table td:nth-child(2),
+.meta-table td:nth-child(3),
+.meta-table td:nth-child(4) {
+  text-align: left;
+}
+
+.meta-ad-link {
+  color: #1877f2;
+  font-weight: 500;
+}
+
+/* ==========================================================================
+   Print / Headless Chrome PDF Media Rules
+   ========================================================================== */
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    font-family: var(--font-sans, "Be Vietnam Pro", sans-serif) !important;
+  }
+
+  .no-print,
+  .top-nav,
+  .fb-filter-bar,
+  .app-footer,
+  .studio-editor-sidebar,
+  .pdf-toolbar-controls,
+  .pdf-page-divider,
+  .toast-container {
+    display: none !important;
+  }
+
+  .page-container {
+    max-width: 100% !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  .studio-layout {
+    display: block !important;
+  }
+
+  .pdf-preview-shell {
+    background: #ffffff !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+  }
+
+  .pdf-a4-sheet {
+    border: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    box-shadow: none !important;
+  }
+
+  .pdf-charts-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
+  .pdf-charts-section,
+  .pdf-chart-box,
+  .pdf-eval-box,
+  .pdf-summary-boxes {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  .pdf-page-break {
+    page-break-before: always;
+    break-before: page;
+    padding-top: 6mm;
+  }
+
+  .pdf-summary-box,
+  .pdf-table th,
+  .pdf-table tbody tr:nth-child(even),
+  .pdf-eval-box,
+  .meta-create-btn,
+  .meta-toggle-pill,
+  .meta-delivery-dot,
+  .meta-tab-badge .pill-blue,
+  .pdf-chart-svg svg {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+}

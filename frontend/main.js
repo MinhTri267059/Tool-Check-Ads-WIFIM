@@ -1,0 +1,543 @@
+/**
+ * Application bootstrap: hydrates central store from /api/data, binds Top Nav & Contextual Filter Bar,
+ * initializes shared modals, and starts the History API clean-URL router.
+ */
+
+import { fetchAppState, fetchDbStats } from "./core/api.js";
+import {
+  buildFbDatePresets,
+  computePreviousWindow,
+  escapeHtml,
+  formatDateTimeRangeLabel,
+  formatIsoToVNDate,
+  getLocalIsoDate
+} from "./core/format.js";
+import {
+  initModals,
+  openAddAccountModal,
+  openAddProjectModal,
+  openLoginGuideModal,
+  showToast,
+  syncSingleProject
+} from "./core/modals.js";
+import { createRouter } from "./core/router.js";
+import { store } from "./core/store.js";
+import { icon } from "./shared/icons.js";
+
+const LOCAL_STORAGE_KEY = "seline_ads_state_v3_clean";
+let router = null;
+let isSyncing = false;
+
+function hydrateStaticIcons() {
+  document.querySelectorAll("[data-icon]").forEach((el) => {
+    const name = el.getAttribute("data-icon");
+    const size = Number(el.getAttribute("data-icon-size")) || 16;
+    el.innerHTML = icon(name, size);
+  });
+}
+
+function createLazyRouteModule(id, modulePath) {
+  let loadedMod = null;
+  return {
+    id,
+    cssUrl: modulePath.replace(/\/index\.js$/, "/style.css"),
+    async mount(outletEl, ctx) {
+      try {
+        const imported = await import(modulePath);
+        loadedMod = imported.default || imported;
+        if (loadedMod && typeof loadedMod.mount === "function") {
+          await loadedMod.mount(outletEl, ctx);
+        }
+      } catch (err) {
+        console.error(`Failed to mount route module "${id}":`, err);
+        if (outletEl) {
+          outletEl.innerHTML = `
+            <div class="empty-state-card">
+              <div class="caption-text">MODULE CHƯA SẴN SÀNG</div>
+              <h2 class="subheading" style="margin-top: 8px;">Không thể nạp màn hình "${escapeHtml(id)}"</h2>
+              <p class="muted-text" style="margin-top: 6px;">${escapeHtml(err?.message || "Module đang được hoàn thiện.")}</p>
+              <div style="margin-top: 16px;">
+                <a href="/accounts" class="btn-outline-cyan btn-sm" data-route="/accounts">Mở Tài khoản &amp; Dự án</a>
+              </div>
+            </div>
+          `;
+        }
+      }
+    },
+    unmount() {
+      if (loadedMod && typeof loadedMod.unmount === "function") {
+        loadedMod.unmount();
+      }
+    }
+  };
+}
+
+function refreshDatePresetDropdownLabels() {
+  const presetEl = document.getElementById("fb-date-preset");
+  if (!presetEl) return;
+  const presets = buildFbDatePresets();
+  const labels = {
+    today: `Hôm nay (${formatIsoToVNDate(presets.today.start)})`,
+    yesterday: `Hôm qua (${formatIsoToVNDate(presets.yesterday.start)})`,
+    last_3d: `3 ngày qua (${formatIsoToVNDate(presets.last_3d.start)} – ${formatIsoToVNDate(presets.last_3d.end)})`,
+    last_7d: `7 ngày qua (${formatIsoToVNDate(presets.last_7d.start)} – ${formatIsoToVNDate(presets.last_7d.end)})`,
+    last_14d: `14 ngày qua (${formatIsoToVNDate(presets.last_14d.start)} – ${formatIsoToVNDate(presets.last_14d.end)})`,
+    last_30d: `30 ngày qua (${formatIsoToVNDate(presets.last_30d.start)} – ${formatIsoToVNDate(presets.last_30d.end)})`,
+    this_month: `Tháng này (${formatIsoToVNDate(presets.this_month.start)} – ${formatIsoToVNDate(presets.this_month.end)})`,
+    may_2026: "Tháng 5/2026 (01/05 – 31/05/2026)",
+    lifetime: `Toàn thời gian (01/01/2023 – ${formatIsoToVNDate(presets.lifetime.end)})`,
+    custom: "Tùy chỉnh ngày & giờ"
+  };
+  for (const opt of presetEl.options) {
+    if (labels[opt.value]) {
+      opt.textContent = labels[opt.value];
+    }
+  }
+}
+
+function updateShellChrome(state, route) {
+  const accounts = state.accounts || [];
+  const projects = state.projects || [];
+  const batches = state.batchReports || [];
+
+  const countEl = document.getElementById("top-accounts-count-label");
+  if (countEl) {
+    countEl.textContent = `${accounts.length} TK Ads · ${projects.length} dự án`;
+  }
+
+  const pendingPill = document.getElementById("nav-batch-pending-pill");
+  if (pendingPill) {
+    const pendingTotal = batches.reduce(
+      (sum, b) =>
+        sum + (b.items || []).filter((i) => i.status === "draft" || i.status === "pending_approval").length,
+      0
+    );
+    pendingPill.textContent = String(pendingTotal);
+    pendingPill.hidden = pendingTotal === 0;
+  }
+
+  const globalSel = document.getElementById("global-project-select");
+  if (globalSel) {
+    const activeProjId =
+      route?.pathname?.startsWith("/projects/") && route?.params?.id ? route.params.id : "";
+    if (projects.length === 0) {
+      globalSel.innerHTML = `<option value="">-- Chưa có dự án --</option>`;
+    } else {
+      const placeholder = `<option value="__ALL__" ${!activeProjId ? "selected" : ""}>Tổng quan (${projects.length} dự án)</option>`;
+      const opts = projects
+        .map(
+          (p) =>
+            `<option value="${escapeHtml(p.id)}" ${p.id === activeProjId ? "selected" : ""}>${escapeHtml(p.name)}</option>`
+        )
+        .join("");
+      globalSel.innerHTML = placeholder + opts;
+    }
+  }
+
+  const lastSyncEl = document.getElementById("last-sync-label");
+  if (lastSyncEl) {
+    lastSyncEl.textContent = state.lastSync || "Chưa quét";
+  }
+
+  const footerMeta = document.getElementById("footer-db-meta");
+  if (footerMeta) {
+    const stats = state.dbStats;
+    footerMeta.textContent = stats
+      ? `· ${stats.dbFile || "ads_monitor.db"} (${stats.sizeKB ?? 0} KB)`
+      : "";
+  }
+}
+
+function syncFilterBarVisibilityAndValues(route) {
+  const filterBar = document.getElementById("global-filter-bar");
+  if (!filterBar) return;
+
+  const pathname = route?.pathname || "/dashboard";
+  const isDashboard = pathname === "/dashboard";
+  const isProjectDetail = pathname.startsWith("/projects/");
+  const shouldShow = isDashboard || isProjectDetail;
+  filterBar.hidden = !shouldShow;
+  if (!shouldShow) return;
+
+  const f = store.getDashboardFilter();
+  const project = isProjectDetail && route?.params?.id ? store.getProjectById(route.params.id) : null;
+  const presetVal = f.preset || (project?.datePreset || "last_7d");
+  const startDate = f.startDate || project?.startDate || getLocalIsoDate();
+  const endDate = f.endDate || project?.endDate || getLocalIsoDate();
+  const startTime = f.startTime || project?.startTime || "00:00";
+  const endTime = f.endTime || project?.endTime || "23:59";
+  const cmpStart = f.compareStartDate || project?.compareStartDate || computePreviousWindow(startDate, endDate).cmpStart;
+  const cmpEnd = f.compareEndDate || project?.compareEndDate || computePreviousWindow(startDate, endDate).cmpEnd;
+
+  const setVal = (id, v) => {
+    const el = document.getElementById(id);
+    if (el && el.value !== v) el.value = v;
+  };
+  setVal("fb-date-preset", presetVal);
+  setVal("fb-start-date", startDate);
+  setVal("fb-start-time", startTime);
+  setVal("fb-end-date", endDate);
+  setVal("fb-end-time", endTime);
+  setVal("fb-cmp-start-date", cmpStart);
+  setVal("fb-cmp-end-date", cmpEnd);
+
+  const labelEl = document.getElementById("active-date-range-label");
+  if (labelEl) {
+    labelEl.textContent = formatDateTimeRangeLabel(startDate, startTime, endDate, endTime);
+  }
+}
+
+function updateActiveNavLinks(route) {
+  const pathname = route?.pathname || "/dashboard";
+  const targetNav = pathname.startsWith("/projects/") ? "/dashboard" : pathname;
+  document.querySelectorAll(".nav-center .nav-link[data-route]").forEach((link) => {
+    const linkRoute = link.getAttribute("data-route");
+    link.classList.toggle("active", linkRoute === targetNav);
+  });
+}
+
+function seedInitialFilterFromProjects(state) {
+  const projects = state.projects || [];
+  if (projects.length === 0) return;
+
+  const curFilter = store.getDashboardFilter();
+  const hasDailyInDefaultWindow = projects.some((p) =>
+    (p.dailyMetrics || []).some(
+      (d) => d?.isoDate && d.isoDate >= curFilter.startDate && d.isoDate <= curFilter.endDate
+    )
+  );
+  if (hasDailyInDefaultWindow) return;
+
+  const datedProjects = projects.filter((p) => p.startDate && p.endDate);
+  if (datedProjects.length === 0) return;
+
+  const minStart = datedProjects.reduce(
+    (min, p) => (p.startDate < min ? p.startDate : min),
+    datedProjects[0].startDate
+  );
+  const maxEnd = datedProjects.reduce(
+    (max, p) => (p.endDate > max ? p.endDate : max),
+    datedProjects[0].endDate
+  );
+  const cmpWin = computePreviousWindow(minStart, maxEnd, "prev_period");
+
+  store.setDashboardFilter({
+    preset: "custom",
+    startDate: minStart,
+    endDate: maxEnd,
+    startTime: "00:00",
+    endTime: "23:59",
+    compareStartDate: cmpWin.cmpStart,
+    compareEndDate: cmpWin.cmpEnd
+  });
+}
+
+function applyLocalFilterPatch(patch) {
+  const next = store.setDashboardFilter(patch);
+  const route = router?.getCurrentRoute();
+  syncFilterBarVisibilityAndValues(route);
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("seline:filter-change", { detail: next }));
+  }
+}
+
+function wireFilterBarEvents() {
+  const presetEl = document.getElementById("fb-date-preset");
+  const startDateEl = document.getElementById("fb-start-date");
+  const startTimeEl = document.getElementById("fb-start-time");
+  const endDateEl = document.getElementById("fb-end-date");
+  const endTimeEl = document.getElementById("fb-end-time");
+  const cmpPresetEl = document.getElementById("fb-compare-preset");
+  const cmpStartEl = document.getElementById("fb-cmp-start-date");
+  const cmpEndEl = document.getElementById("fb-cmp-end-date");
+
+  presetEl?.addEventListener("change", () => {
+    const presetKey = presetEl.value;
+    const presets = buildFbDatePresets();
+    const cfg = presets[presetKey];
+    if (!cfg) {
+      applyLocalFilterPatch({ preset: "custom" });
+      return;
+    }
+    const cmpMode = cmpPresetEl?.value || "prev_period";
+    const cmpWin =
+      cmpMode === "prev_month"
+        ? computePreviousWindow(cfg.start, cfg.end, "prev_month")
+        : { cmpStart: cfg.cmpStart, cmpEnd: cfg.cmpEnd };
+
+    applyLocalFilterPatch({
+      preset: presetKey,
+      startDate: cfg.start,
+      endDate: cfg.end,
+      startTime: startTimeEl?.value || "00:00",
+      endTime: endTimeEl?.value || "23:59",
+      compareStartDate: cmpWin.cmpStart,
+      compareEndDate: cmpWin.cmpEnd
+    });
+  });
+
+  const handleCustomDateChange = () => {
+    const todayIso = getLocalIsoDate();
+    const startDate = startDateEl?.value || todayIso;
+    const endDate = endDateEl?.value || todayIso;
+    const startTime = startTimeEl?.value || "00:00";
+    const endTime = endTimeEl?.value || "23:59";
+    const cmpMode = cmpPresetEl?.value || "prev_period";
+    const patch = {
+      preset: "custom",
+      startDate,
+      endDate,
+      startTime,
+      endTime
+    };
+    if (cmpMode !== "custom_compare") {
+      const prevWin = computePreviousWindow(startDate, endDate, cmpMode);
+      patch.compareStartDate = prevWin.cmpStart;
+      patch.compareEndDate = prevWin.cmpEnd;
+    }
+    applyLocalFilterPatch(patch);
+  };
+
+  startDateEl?.addEventListener("change", handleCustomDateChange);
+  startTimeEl?.addEventListener("change", handleCustomDateChange);
+  endDateEl?.addEventListener("change", handleCustomDateChange);
+  endTimeEl?.addEventListener("change", handleCustomDateChange);
+
+  cmpPresetEl?.addEventListener("change", () => {
+    const mode = cmpPresetEl.value;
+    if (mode === "custom_compare") return;
+    const f = store.getDashboardFilter();
+    const prevWin = computePreviousWindow(f.startDate, f.endDate, mode);
+    applyLocalFilterPatch({
+      compareStartDate: prevWin.cmpStart,
+      compareEndDate: prevWin.cmpEnd
+    });
+  });
+
+  const handleCustomCompareChange = () => {
+    if (cmpPresetEl) cmpPresetEl.value = "custom_compare";
+    applyLocalFilterPatch({
+      compareStartDate: cmpStartEl?.value || "",
+      compareEndDate: cmpEndEl?.value || ""
+    });
+  };
+
+  cmpStartEl?.addEventListener("change", handleCustomCompareChange);
+  cmpEndEl?.addEventListener("change", handleCustomCompareChange);
+
+  document.getElementById("btn-manual-sync")?.addEventListener("click", triggerManualSync);
+}
+
+async function triggerManualSync() {
+  if (isSyncing) return;
+  const state = store.getState();
+  const route = router?.getCurrentRoute();
+  const isProjectDetail = route?.pathname?.startsWith("/projects/") && route?.params?.id;
+
+  const targets = isProjectDetail
+    ? [store.getProjectById(route.params.id)].filter(Boolean)
+    : state.projects || [];
+
+  if (targets.length === 0) {
+    showToast("Chưa có dự án nào. Hãy Thêm TK Ads rồi Tạo dự án trước khi quét số liệu.", "warn");
+    openAddProjectModal();
+    return;
+  }
+
+  const f = store.getDashboardFilter();
+  const startDate = document.getElementById("fb-start-date")?.value || f.startDate || getLocalIsoDate();
+  const startTime = document.getElementById("fb-start-time")?.value || f.startTime || "00:00";
+  const endDate = document.getElementById("fb-end-date")?.value || f.endDate || getLocalIsoDate();
+  const endTime = document.getElementById("fb-end-time")?.value || f.endTime || "23:59";
+  const cmpStart = document.getElementById("fb-cmp-start-date")?.value || f.compareStartDate;
+  const cmpEnd = document.getElementById("fb-cmp-end-date")?.value || f.compareEndDate;
+  const datePreset = document.getElementById("fb-date-preset")?.value || f.preset || "custom";
+
+  const btn = document.getElementById("btn-manual-sync");
+  const origHtml = btn ? btn.innerHTML : "";
+  isSyncing = true;
+  if (btn) {
+    btn.disabled = true;
+    btn.classList.add("spinning");
+  }
+
+  let okCount = 0;
+  let lastError = "";
+  const failedProjects = [];
+  let totalSpend = 0;
+  let totalMessages = 0;
+
+  try {
+    for (let i = 0; i < targets.length; i++) {
+      const proj = targets[i];
+      if (btn) {
+        btn.innerHTML = `${icon("refresh", 15)}<span>Đang quét ${i + 1}/${targets.length}: ${escapeHtml(proj.name)}...</span>`;
+      }
+      const res = await syncSingleProject(proj.id, {
+        datePreset,
+        startDate,
+        startTime,
+        endDate,
+        endTime,
+        compareStartDate: cmpStart,
+        compareEndDate: cmpEnd
+      });
+      if (res.ok) {
+        okCount += 1;
+        totalSpend += res.totals.spend;
+        totalMessages += res.totals.messages;
+      } else {
+        lastError = res.error || "Lỗi đồng bộ";
+        failedProjects.push(proj.name);
+      }
+      if (i < targets.length - 1) {
+        await new Promise((r) => setTimeout(r, 400));
+      }
+    }
+  } finally {
+    isSyncing = false;
+    if (btn) {
+      btn.disabled = false;
+      btn.classList.remove("spinning");
+      btn.innerHTML = origHtml;
+    }
+  }
+
+  await store.persist(true);
+  updateShellChrome(store.getState(), router?.getCurrentRoute());
+
+  if (okCount === 0 && lastError) {
+    showToast(lastError, "err");
+  } else if (targets.length > 1) {
+    const failNote =
+      failedProjects.length > 0
+        ? ` · Lỗi ${failedProjects.length} dự án (${failedProjects.slice(0, 3).join(", ")}${failedProjects.length > 3 ? "..." : ""})`
+        : "";
+    showToast(
+      `Đã quét ${okCount}/${targets.length} dự án: Chi phí ${fmtVN(totalSpend)}đ · ${fmtVN(totalMessages)} tin nhắn${failNote}`,
+      failedProjects.length > 0 ? "warn" : "ok"
+    );
+  } else {
+    const p = targets[0];
+    showToast(
+      `Đã cập nhật dự án ${p.name}: Chi phí ${fmtVN(totalSpend)}đ · ${fmtVN(totalMessages)} tin nhắn.`,
+      "ok"
+    );
+  }
+}
+
+function wireNavigationEvents() {
+  document.addEventListener("click", (e) => {
+    const link = e.target.closest("[data-route]");
+    if (!link) return;
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    const targetUrl = link.getAttribute("data-route") || link.getAttribute("href") || "/dashboard";
+    router?.navigate(targetUrl);
+  });
+
+  document.getElementById("global-project-select")?.addEventListener("change", (e) => {
+    const val = e.target.value;
+    if (!val || val === "__ALL__") {
+      router?.navigate("/dashboard");
+      return;
+    }
+    store.setCurrentProjectId(val);
+    router?.navigate(`/projects/${encodeURIComponent(val)}`);
+  });
+
+  document.getElementById("btn-nav-add-account")?.addEventListener("click", () => openAddAccountModal());
+  document.getElementById("btn-nav-add-project")?.addEventListener("click", () => openAddProjectModal());
+  document.getElementById("btn-nav-help")?.addEventListener("click", () => openLoginGuideModal());
+  document.getElementById("btn-footer-history")?.addEventListener("click", () => router?.navigate("/history"));
+}
+
+async function bootstrap() {
+  hydrateStaticIcons();
+  refreshDatePresetDropdownLabels();
+
+  if (typeof localStorage !== "undefined") {
+    localStorage.removeItem("seline_ads_state_v1");
+    localStorage.removeItem("seline_ads_state_v2");
+  }
+
+  let loadedState = null;
+  try {
+    const serverData = await fetchAppState();
+    if (serverData && Array.isArray(serverData.accounts) && Array.isArray(serverData.projects)) {
+      loadedState = serverData;
+    }
+  } catch (_) {
+    if (typeof localStorage !== "undefined") {
+      try {
+        const cached = localStorage.getItem(LOCAL_STORAGE_KEY);
+        if (cached) loadedState = JSON.parse(cached);
+      } catch (_) {
+        // Ignore corrupt localStorage
+      }
+    }
+  }
+
+  if (loadedState) {
+    store.setState(loadedState);
+    seedInitialFilterFromProjects(loadedState);
+  }
+
+  if (!store.getState().dbStats) {
+    fetchDbStats()
+      .then((stats) => {
+        if (stats) {
+          store.setState((prev) => ({ ...prev, dbStats: stats }));
+        }
+      })
+      .catch(() => {});
+  }
+
+  const outletEl = document.getElementById("app-outlet");
+  router = createRouter({
+    outletEl,
+    routes: [
+      { pattern: "/dashboard", module: createLazyRouteModule("dashboard", "/frontend/modules/dashboard/index.js") },
+      { pattern: "/projects/:id", module: createLazyRouteModule("project-detail", "/frontend/modules/project-detail/index.js") },
+      { pattern: "/accounts", module: createLazyRouteModule("accounts", "/frontend/modules/accounts/index.js") },
+      { pattern: "/reports", module: createLazyRouteModule("report-studio", "/frontend/modules/report-studio/index.js") },
+      { pattern: "/batch", module: createLazyRouteModule("batch-reports", "/frontend/modules/batch-reports/index.js") },
+      { pattern: "/history", module: createLazyRouteModule("history", "/frontend/modules/history/index.js") }
+    ],
+    onRouteChange(route) {
+      if (route?.pathname?.startsWith("/projects/") && route?.params?.id) {
+        store.setCurrentProjectId(route.params.id);
+      }
+      updateActiveNavLinks(route);
+      syncFilterBarVisibilityAndValues(route);
+      updateShellChrome(store.getState(), route);
+    }
+  });
+
+  initModals({
+    onStateChanged: () => {
+      updateShellChrome(store.getState(), router?.getCurrentRoute());
+    },
+    onNavigate: (url) => {
+      router?.navigate(url);
+    }
+  });
+
+  store.subscribe((nextState) => {
+    updateShellChrome(nextState, router?.getCurrentRoute());
+  });
+
+  wireNavigationEvents();
+  wireFilterBarEvents();
+
+  updateShellChrome(store.getState(), null);
+  await router.start();
+}
+
+if (typeof document !== "undefined") {
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", bootstrap);
+  } else {
+    bootstrap();
+  }
+}
