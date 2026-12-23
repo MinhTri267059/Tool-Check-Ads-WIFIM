@@ -654,5 +654,100 @@ class DemoSeedAndZipExportTests(unittest.TestCase):
             self.assertNotIn("Bài Test Cũ (Không đưa vào báo cáo)", html)
 
 
+class BackendModularRoutingAndSecurityTests(unittest.TestCase):
+    def test_spa_clean_urls_resolve_to_index_html_while_sensitive_files_and_unknown_api_are_blocked(self):
+        from backend.app import resolve_http_get_target
+        from backend.routes.api import handle_api_get
+
+        for route in ("/", "/dashboard", "/projects/proj_laixe", "/accounts", "/reports?projectId=p1", "/batch", "/history"):
+            status, ctype, target = resolve_http_get_target(WORKTREE_ROOT, route)
+            self.assertEqual(status, 200, route)
+            self.assertIn("text/html", ctype)
+            self.assertIsNotNone(target)
+            self.assertTrue(target.endswith("index.html"))
+
+        for blocked in ("/ads_monitor.db", "/ads_monitor.db-wal", "/server.py", "/database.py", "/.env", "/../server.py"):
+            status, _, target = resolve_http_get_target(WORKTREE_ROOT, blocked)
+            self.assertIn(status, (403, 404), blocked)
+            self.assertIsNone(target)
+
+        api_missing = handle_api_get("/api/does-not-exist")
+        self.assertIsNotNone(api_missing)
+        self.assertEqual(api_missing[0], 404)
+        self.assertIn("application/json", api_missing[1].get("Content-Type", ""))
+
+    def test_api_query_window_returns_filtered_project_daily_slice_with_mutated_database_db_path(self):
+        from backend.routes.api import handle_api_post
+        tmp = tempfile.TemporaryDirectory()
+        orig = database.DB_PATH
+        try:
+            database.DB_PATH = os.path.join(tmp.name, "window_api.db")
+            database.init_db()
+            database.sync_full_state_to_db({
+                "accounts": [{"id": "act_1", "name": "TK 1"}],
+                "projects": [{
+                    "id": "p1", "name": "P1", "reportTitle": "BC P1", "accountId": "act_1",
+                    "adGroups": [{"id": "ad_1", "adId": "ad_1", "adName": "Ad 1", "adsetId": "as_1", "adsetName": "Set 1", "campaignId": "c1", "campaignName": "Camp 1", "name": "Ad 1", "spend": 300000, "messages": 6}],
+                    "dailyMetrics": [
+                        {"isoDate": "2026-12-10", "date": "10/12", "adId": "ad_1", "adName": "Ad 1", "adsetId": "as_1", "adsetName": "Set 1", "campaignId": "c1", "campaignName": "Camp 1", "spend": 100000, "messages": 2},
+                        {"isoDate": "2026-12-14", "date": "14/12", "adId": "ad_1", "adName": "Ad 1", "adsetId": "as_1", "adsetName": "Set 1", "campaignId": "c1", "campaignName": "Camp 1", "spend": 200000, "messages": 4},
+                    ],
+                }],
+            })
+            status, _, payload_bytes = handle_api_post("/api/query-window", {
+                "projectId": "p1", "startDate": "2026-12-14", "endDate": "2026-12-14"
+            })
+            self.assertEqual(status, 200)
+            payload = json.loads(payload_bytes.decode("utf-8"))
+            self.assertTrue(payload["ok"])
+            self.assertEqual(len(payload["dailyMetrics"]), 1)
+            self.assertEqual(payload["dailyMetrics"][0]["spend"], 200000)
+        finally:
+            database.DB_PATH = orig
+            tmp.cleanup()
+
+    def test_load_bundled_print_css_rewrites_font_uris_and_falls_back_cleanly(self):
+        from backend.services.pdf_zip import build_standalone_report_html, load_bundled_print_css
+
+        with tempfile.TemporaryDirectory() as tmp_root:
+            tokens_dir = os.path.join(tmp_root, "frontend", "styles")
+            fonts_dir = os.path.join(tmp_root, "frontend", "assets", "fonts")
+            report_dir = os.path.join(tmp_root, "frontend", "shared", "report-a4")
+            os.makedirs(tokens_dir, exist_ok=True)
+            os.makedirs(fonts_dir, exist_ok=True)
+            os.makedirs(report_dir, exist_ok=True)
+
+            with open(os.path.join(tokens_dir, "tokens.css"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    '@font-face { font-family: "Be Vietnam Pro"; '
+                    'src: url("../assets/fonts/BeVietnamPro-Regular.woff2") format("woff2"); }\n'
+                )
+
+            with open(os.path.join(tmp_root, "styles.css"), "w", encoding="utf-8") as fh:
+                fh.write(".legacy-fallback { color: #1a9e52; }\n")
+
+            # Fallback to styles.css when report-a4.css does not exist yet
+            fallback_css = load_bundled_print_css(tmp_root)
+            self.assertIn("Be Vietnam Pro", fallback_css)
+            self.assertIn("file:///", fallback_css)
+            self.assertNotIn("../assets/fonts/", fallback_css)
+            self.assertIn(".legacy-fallback", fallback_css)
+
+            # Prefer report-a4.css when present
+            with open(os.path.join(report_dir, "report-a4.css"), "w", encoding="utf-8") as fh:
+                fh.write(".pdf-charts-section { break-inside: avoid; }\n")
+
+            modular_css = load_bundled_print_css(tmp_root)
+            self.assertIn("Be Vietnam Pro", modular_css)
+            self.assertIn("file:///", modular_css)
+            self.assertNotIn("../assets/fonts/", modular_css)
+            self.assertIn(".pdf-charts-section", modular_css)
+            self.assertNotIn(".legacy-fallback", modular_css)
+
+            doc = build_standalone_report_html("<p>Hello</p>", modular_css, "Test Report")
+            self.assertIn("Be Vietnam Pro", doc)
+            self.assertIn("size: A4 portrait", doc)
+
+
 if __name__ == "__main__":
     unittest.main()

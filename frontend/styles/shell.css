@@ -1,0 +1,264 @@
+/* ==========================================================================
+   Seline Design System — App Shell (Sticky Top Nav, Filter Bar, Outlet, Footer)
+   ========================================================================== */
+
+.app-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Sticky Minimalist Top Navigation */
+.top-nav {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background-color: rgba(250, 250, 249, 0.92);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--color-stone-border);
+}
+
+.top-nav-inner {
+  width: 100%;
+  max-width: var(--page-max-width);
+  margin: 0 auto;
+  padding: 12px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-16);
+  flex-wrap: wrap;
+}
+
+.nav-brand-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.brand-logo {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-8);
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--color-ink-black);
+  letter-spacing: -0.015em;
+}
+
+.brand-logo svg {
+  width: 18px;
+  height: 18px;
+  stroke: var(--color-ink-black);
+}
+
+.nav-system-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-left: 10px;
+  border-left: 1px solid var(--color-stone-border);
+  font-size: 12px;
+  color: var(--color-warm-gray);
+  white-space: nowrap;
+}
+
+.nav-center {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-4);
+  flex-wrap: wrap;
+}
+
+.nav-link {
+  background: transparent;
+  border: 1px solid transparent;
+  font-size: 13.5px;
+  font-weight: 400;
+  color: var(--color-warm-gray);
+  padding: 0 12px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  border-radius: var(--radius-buttons);
+  transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+  white-space: nowrap;
+}
+
+.nav-link:hover {
+  color: var(--color-ink-black);
+}
+
+.nav-link.active {
+  color: var(--color-ink-black);
+  font-weight: 500;
+  background-color: var(--color-pure-white);
+  border-color: var(--color-stone-border);
+  box-shadow: var(--shadow-subtle);
+}
+
+.nav-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-full);
+  background-color: var(--color-sky-wash);
+  color: var(--color-cyan-edge);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.nav-right {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-8);
+  flex-wrap: wrap;
+}
+
+.nav-project-select {
+  width: auto;
+  min-width: 190px;
+  max-width: 240px;
+  height: 32px;
+  padding: 4px 10px;
+  font-size: 12.5px;
+}
+
+/* Main Content Area & Contextual Filter Bar */
+.page-container {
+  flex: 1 0 auto;
+  width: 100%;
+  max-width: var(--page-max-width);
+  margin: 0 auto;
+  padding: var(--spacing-24) 24px var(--spacing-48);
+}
+
+.fb-filter-bar {
+  background-color: var(--color-pure-white);
+  border: 1px solid var(--color-stone-border);
+  border-radius: var(--radius-cards);
+  padding: 12px 16px;
+  margin-bottom: var(--spacing-20);
+  box-shadow: var(--shadow-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.fb-filter-bar[hidden] {
+  display: none !important;
+}
+
+.fb-date-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.fb-sync-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.filter-label-inline {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-ink-black);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.filter-meta-text {
+  font-size: 12px;
+  color: var(--color-warm-gray);
+  font-variant-numeric: tabular-nums;
+}
+
+.filter-meta-text strong {
+  color: var(--color-ink-black);
+  font-weight: 500;
+}
+
+#app-outlet {
+  min-width: 0;
+}
+
+/* Subtle Footer Status Bar */
+.app-footer {
+  border-top: 1px solid var(--color-stone-border);
+  background-color: var(--color-stone-canvas);
+  margin-top: auto;
+}
+
+.footer-inner {
+  width: 100%;
+  max-width: var(--page-max-width);
+  margin: 0 auto;
+  padding: 12px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--color-warm-gray);
+}
+
+.footer-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.footer-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 768px) {
+  .top-nav-inner,
+  .page-container,
+  .footer-inner {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+}
+
+/* Print Isolation for App Shell */
+@media print {
+  html,
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  .no-print,
+  .top-nav,
+  .fb-filter-bar,
+  .app-footer,
+  .toast-container {
+    display: none !important;
+  }
+
+  .page-container {
+    max-width: 100% !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+}
