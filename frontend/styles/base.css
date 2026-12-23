@@ -2,37 +2,43 @@
    Seline Design System — Base Primitives, Components & Typography
    ========================================================================== */
 
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
-  margin: 0;
-  padding: 0;
-}
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
 
-html,
-body {
-  background-color: var(--color-stone-canvas);
-  color: var(--color-warm-gray);
-  font-family: var(--font-sans);
-  font-size: var(--text-base);
-  font-weight: 400;
-  line-height: var(--leading-body);
-  letter-spacing: 0.004em;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-}
+  html,
+  body {
+    background-color: var(--color-stone-canvas);
+    color: var(--color-warm-gray);
+    font-family: var(--font-sans);
+    font-size: var(--text-base);
+    font-weight: 400;
+    line-height: var(--leading-body);
+    letter-spacing: 0.004em;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
 
-a {
-  color: inherit;
-  text-decoration: none;
-}
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
 
-button,
-input,
-select,
-textarea {
-  font-family: inherit;
+  button,
+  input,
+  select,
+  textarea {
+    font-family: inherit;
+  }
+
+  [hidden] {
+    display: none !important;
+  }
 }
 
 /* ==========================================================================

@@ -726,6 +726,19 @@ test("Task 6-7 integration: index.html uses modular /frontend/main.js without Go
     indexHtml.includes('<script type="module" src="/frontend/main.js">'),
     "index.html must load /frontend/main.js as ES module"
   );
+  assert.ok(
+    indexHtml.includes('<script src="/frontend/vendor/tailwindcss-browser.js"></script>'),
+    "index.html must load local Tailwind browser runtime"
+  );
+  assert.ok(
+    indexHtml.includes('<style type="text/tailwindcss">') && indexHtml.includes("--font-sans"),
+    "index.html must configure @theme tokens for local Tailwind"
+  );
+  assert.ok(
+    fs.existsSync(path.join(REPO_ROOT, "frontend", "vendor", "tailwindcss-browser.js")),
+    "Local frontend/vendor/tailwindcss-browser.js must exist"
+  );
+  assert.equal(indexHtml.includes("cdn.tailwindcss.com"), false, "index.html must not use external Tailwind CDN");
   assert.equal(indexHtml.includes("fonts.googleapis.com"), false, "index.html must not reference Google Fonts");
   assert.equal(indexHtml.includes("hero-section"), false, "index.html must not contain .hero-section");
   assert.equal(indexHtml.includes("mascot-sticker"), false, "index.html must not contain .mascot-sticker");
