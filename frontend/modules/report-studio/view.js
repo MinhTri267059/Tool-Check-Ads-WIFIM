@@ -1,5 +1,5 @@
 /**
- * Pure Seline HTML view builders for /reports (Report Studio).
+ * Pure Seline HTML view builders for /reports (Report Studio 2-Pane Accordion Workbench).
  * Zero structural emojis; supports dual A4 PDF themes (modern & classic) and optional SVG charts.
  */
 
@@ -61,30 +61,24 @@ export function getLocalTimeHM(d = new Date()) {
 
 export function renderReportStudioEmptyView() {
   return `
-    <div class="report-studio-module">
-      <div class="section-header-row no-print">
-        <div>
-          <div class="caption-text">XUẤT BÁO CÁO PDF LẺ (REPORT STUDIO)</div>
-          <h1 class="page-title" style="margin-top: 4px;">Report Studio — Chỉnh sửa &amp; Xuất PDF A4</h1>
-          <p class="muted-text" style="margin-top: 6px;">
-            Tùy chỉnh kỳ báo cáo, chọn lọc 3 tầng Nhóm QC / Quảng cáo, nhận xét Admin và xuất file PDF A4 gửi khách hàng.
-          </p>
-        </div>
+    <div class="report-studio-module flex flex-col gap-4">
+      <div class="no-print">
+        <h1 class="text-[18px] font-semibold text-stone-950">Report Studio — Chỉnh sửa &amp; Xuất PDF A4</h1>
+        <p class="text-[12px] text-stone-500 mt-1">
+          Tùy chỉnh kỳ báo cáo, chọn lọc 3 tầng Nhóm QC / Quảng cáo, nhận xét Admin và xuất file PDF A4 gửi khách hàng.
+        </p>
       </div>
 
       <div class="empty-state-card">
-        <div class="caption-text">CHƯA CÓ DỰ ÁN BÁO CÁO</div>
-        <h2 class="subheading" style="margin-top: 6px;">Chưa có dự án nào để hiển thị bản xem trước PDF</h2>
-        <p class="muted-text" style="max-width: 520px; margin: 8px auto 18px;">
+        <h2 class="text-[14px] font-semibold text-stone-950">Chưa có dự án nào để hiển thị bản xem trước PDF</h2>
+        <p class="text-[12px] text-stone-500 max-w-[520px] mx-auto mt-2 mb-4">
           Hãy thêm Tài khoản Meta Ads vào kho quản lý và tạo dự án khách hàng đầu tiên để bắt đầu lập báo cáo PDF A4.
         </p>
-        <div style="display: inline-flex; gap: 10px; flex-wrap: wrap; justify-content: center;">
+        <div class="inline-flex gap-2.5 flex-wrap justify-center">
           <button type="button" class="btn-primary" data-rs-action="open-add-project">
-            ${icon("plus", 15)}
             <span>Tạo dự án mới</span>
           </button>
           <a href="/accounts" class="btn-ghost" data-route="/accounts">
-            ${icon("users", 15)}
             <span>Mở Tài khoản &amp; Dự án</span>
           </a>
         </div>
@@ -184,7 +178,7 @@ export function renderApprovalSummaryHtml(project, accounts = [], uiState = {}) 
         <div><strong>3. THỰC HIỆN TỐI ƯU:</strong> ${escapeHtml(project.evaluation?.toiUu || "Chưa nhập")}</div>
       </div>
     </div>
-    <div class="pdf-a4-sheet" style="margin-top: 16px;">
+    <div class="pdf-a4-sheet mt-4">
       ${a4Html}
     </div>
   `;
@@ -229,22 +223,19 @@ export function renderReportStudioView({
       : "Bản mới — Seline Hiện đại";
 
   return `
-    <div class="report-studio-module">
-      <div class="section-header-row no-print">
+    <div class="report-studio-module flex flex-col gap-4">
+      <div class="flex flex-wrap items-center justify-between gap-3 no-print">
         <div>
-          <div class="caption-text">XUẤT BÁO CÁO PDF LẺ (REPORT STUDIO)</div>
-          <h1 class="page-title" style="margin-top: 4px;">Report Studio — Chỉnh sửa &amp; Xuất PDF A4</h1>
-          <p class="muted-text" style="margin-top: 6px;">
-            Chỉnh thông tin kỳ báo cáo, chọn lọc 3 tầng Chiến dịch ▸ Nhóm QC ▸ Quảng cáo, nhận xét Admin và duyệt xuất PDF.
+          <h1 class="text-[18px] font-semibold text-stone-950 leading-tight">Report Studio — Chỉnh sửa &amp; Xuất PDF A4</h1>
+          <p class="text-[12px] text-stone-500 mt-0.5">
+            Chỉnh thông tin kỳ báo cáo, chọn lọc 3 tầng Chiến dịch, nhận xét Admin và duyệt xuất PDF.
           </p>
         </div>
-        <div class="studio-header-actions">
+        <div class="flex items-center gap-2 flex-wrap">
           <button type="button" class="btn-ghost" data-rs-action="open-report-picker">
-            ${icon("calendar", 15)}
             <span>Chọn nhanh dự án &amp; giờ</span>
           </button>
           <button type="button" class="btn-ghost" data-rs-action="save-draft">
-            ${icon("check", 15)}
             <span>Lưu bản nháp</span>
           </button>
           <button type="button" class="btn-primary" data-rs-action="approve-export">
@@ -254,244 +245,219 @@ export function renderReportStudioView({
         </div>
       </div>
 
-      <div class="studio-layout">
-        <!-- LEFT SIDEBAR EDITOR -->
-        <aside class="studio-editor-sidebar no-print">
-          <!-- 1. Thông tin chung & Kỳ báo cáo -->
-          <section class="studio-card">
-            <div class="studio-card-header">
-              <div class="studio-card-title">
-                ${icon("file-text", 15)}
-                <span>1. Thông tin báo cáo &amp; Kỳ thống kê</span>
+      <div class="studio-layout grid grid-cols-1 xl:grid-cols-[380px_minmax(0,1fr)] xl:h-[calc(100vh-140px)] gap-5">
+        <!-- LEFT SIDEBAR EDITOR (380px scrollable accordion workbench) -->
+        <aside class="studio-editor-sidebar no-print flex flex-col gap-3 min-w-0 xl:overflow-y-auto xl:pr-1">
+          <!-- 1. Thông tin & Kỳ báo cáo -->
+          <details class="studio-accordion bg-white border border-stone-200 rounded-xl" open>
+            <summary class="studio-accordion-summary">
+              <span class="text-[13px] font-semibold text-stone-950">1. Thông tin &amp; Kỳ báo cáo</span>
+              <span id="draft-status-pill" class="status-tag">${escapeHtml(draftStatus)}</span>
+            </summary>
+            <div class="studio-accordion-body">
+              <div class="form-group">
+                <label class="form-label" for="edit-report-project-select">
+                  <span>Dự án đang chỉnh sửa</span>
+                  <button type="button" class="btn-ghost btn-sm h-[22px] px-2 text-[11px]" data-rs-action="open-report-picker">Bộ chọn nhanh</button>
+                </label>
+                <div class="studio-project-row">
+                  <select id="edit-report-project-select" class="seline-select">
+                    ${projectOptionsHtml}
+                  </select>
+                </div>
               </div>
-              <span id="draft-status-pill" class="status-tag cyan">${escapeHtml(draftStatus)}</span>
-            </div>
 
-            <div class="form-group">
-              <label class="form-label" for="edit-report-project-select">
-                <span>Dự án đang chỉnh sửa</span>
-                <button type="button" class="btn-ghost btn-sm" style="height: 22px; padding: 0 8px; font-size: 11px;" data-rs-action="open-report-picker">Bộ chọn nhanh</button>
-              </label>
-              <div class="studio-project-row">
-                <select id="edit-report-project-select" class="seline-select">
-                  ${projectOptionsHtml}
+              <div class="form-group">
+                <label class="form-label" for="edit-report-title">Tiêu đề trên đầu trang PDF</label>
+                <input type="text" id="edit-report-title" class="seline-input" value="${escapeHtml(project.reportTitle || "")}" placeholder="VD: BÁO CÁO FACEBOOK ADS – TÊN DỰ ÁN" />
+              </div>
+
+              <div class="studio-section-box">
+                <div class="studio-section-box-head">
+                  <span class="studio-section-box-title">Khoảng ngày &amp; giờ kỳ báo cáo</span>
+                </div>
+                <div class="studio-form-grid-2">
+                  <div>
+                    <label class="studio-sub-label" for="edit-start-date">Từ ngày &amp; giờ</label>
+                    <div class="studio-inline-datetime">
+                      <input type="date" id="edit-start-date" class="seline-input num" value="${escapeHtml(project.startDate || getLocalIsoDate())}" />
+                      <input type="time" id="edit-start-time" class="seline-input num" value="${escapeHtml(project.startTime || "00:00")}" />
+                    </div>
+                  </div>
+                  <div>
+                    <label class="studio-sub-label" for="edit-end-date">Đến ngày &amp; giờ</label>
+                    <div class="studio-inline-datetime">
+                      <input type="date" id="edit-end-date" class="seline-input num" value="${escapeHtml(project.endDate || getLocalIsoDate())}" />
+                      <input type="time" id="edit-end-time" class="seline-input num" value="${escapeHtml(project.endTime || "23:59")}" />
+                    </div>
+                  </div>
+                </div>
+                <div class="form-group mb-0">
+                  <label class="studio-sub-label" for="edit-report-dates">Nhãn hiển thị kỳ báo cáo (trên PDF)</label>
+                  <input type="text" id="edit-report-dates" class="seline-input num" value="${escapeHtml(project.dateRange || "")}" placeholder="VD: 09/12/2026 00:00 – 15/12/2026 23:59" />
+                </div>
+              </div>
+
+              <div class="studio-section-box">
+                <div class="studio-section-box-head">
+                  <span class="studio-section-box-title">Thời điểm lập báo cáo</span>
+                  <button type="button" class="btn-ghost btn-sm h-6 px-2 text-[11px]" data-rs-action="set-now">Hiện tại</button>
+                </div>
+                <div class="studio-form-grid-2 mb-0">
+                  <div>
+                    <label class="studio-sub-label" for="edit-report-gen-date">Ngày lập</label>
+                    <input type="date" id="edit-report-gen-date" class="seline-input num" value="${escapeHtml(project.reportDate || getLocalIsoDate())}" />
+                  </div>
+                  <div>
+                    <label class="studio-sub-label" for="edit-report-gen-time">Giờ lập</label>
+                    <input type="time" id="edit-report-gen-time" class="seline-input num" value="${escapeHtml(project.reportTime || getLocalTimeHM())}" />
+                  </div>
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" for="edit-linked-account">Tài khoản Meta Ads liên kết</label>
+                <select id="edit-linked-account" class="seline-select">
+                  ${accountOptionsHtml}
                 </select>
               </div>
-            </div>
 
-            <div class="form-group">
-              <label class="form-label" for="edit-report-title">Tiêu đề trên đầu trang PDF</label>
-              <input type="text" id="edit-report-title" class="seline-input" value="${escapeHtml(project.reportTitle || "")}" placeholder="VD: BÁO CÁO FACEBOOK ADS – TÊN DỰ ÁN" />
-            </div>
-
-            <div class="studio-section-box">
-              <div class="studio-section-box-head">
-                <span class="studio-section-box-title">Khoảng ngày &amp; giờ kỳ báo cáo</span>
-              </div>
-              <div class="studio-form-grid-2">
-                <div>
-                  <label class="studio-sub-label" for="edit-start-date">Từ ngày &amp; giờ</label>
-                  <div class="studio-inline-datetime">
-                    <input type="date" id="edit-start-date" class="seline-input num" value="${escapeHtml(project.startDate || getLocalIsoDate())}" />
-                    <input type="time" id="edit-start-time" class="seline-input num" value="${escapeHtml(project.startTime || "00:00")}" />
-                  </div>
-                </div>
-                <div>
-                  <label class="studio-sub-label" for="edit-end-date">Đến ngày &amp; giờ</label>
-                  <div class="studio-inline-datetime">
-                    <input type="date" id="edit-end-date" class="seline-input num" value="${escapeHtml(project.endDate || getLocalIsoDate())}" />
-                    <input type="time" id="edit-end-time" class="seline-input num" value="${escapeHtml(project.endTime || "23:59")}" />
-                  </div>
-                </div>
-              </div>
-              <div class="form-group" style="margin-bottom: 0;">
-                <label class="studio-sub-label" for="edit-report-dates">Nhãn hiển thị kỳ báo cáo (trên PDF)</label>
-                <input type="text" id="edit-report-dates" class="seline-input num" value="${escapeHtml(project.dateRange || "")}" placeholder="VD: 09/12/2026 00:00 – 15/12/2026 23:59" />
+              <div class="form-group mb-0">
+                <label class="form-label" for="edit-vat-note">Ghi chú thuế VAT trên PDF</label>
+                <input type="text" id="edit-vat-note" class="seline-input" value="${escapeHtml(project.vatNote || "Chi phí quảng cáo chưa gồm VAT 10%.")}" />
               </div>
             </div>
+          </details>
 
-            <div class="studio-section-box">
-              <div class="studio-section-box-head">
-                <span class="studio-section-box-title">Thời điểm lập báo cáo</span>
-                <button type="button" class="btn-ghost btn-sm" style="height: 24px; padding: 0 9px; font-size: 11px;" data-rs-action="set-now">
-                  ${icon("clock", 12)}
-                  <span>Hiện tại</span>
+          <!-- 2. Chọn Nhóm QC / Quảng cáo -->
+          <details class="studio-accordion bg-white border border-stone-200 rounded-xl" open>
+            <summary class="studio-accordion-summary">
+              <span class="text-[13px] font-semibold text-stone-950">2. Chọn Nhóm QC / Quảng cáo</span>
+              <span id="report-camp-selected-badge" class="status-tag num">${picker.selectedCount}/${picker.totalCount}</span>
+            </summary>
+            <div class="studio-accordion-body">
+              <div class="studio-picker-meta-row num">
+                <span>${picker.campCount} chiến dịch · ${picker.adsetCount} nhóm QC</span>
+                <span>Cấp: ${opts.reportRowLevel === "ad" ? "Quảng cáo lẻ" : "Nhóm QC"}</span>
+              </div>
+
+              <div class="picker-mode-tabs">
+                <button type="button" id="report-mode-btn-tree" class="picker-mode-btn ${uiState.pickerMode !== "direct_ad" ? "active" : ""}" data-rs-action="set-picker-mode" data-picker-mode="tree">
+                  Theo cây Nhóm QC
+                </button>
+                <button type="button" id="report-mode-btn-direct_ad" class="picker-mode-btn ${uiState.pickerMode === "direct_ad" ? "active" : ""}" data-rs-action="set-picker-mode" data-picker-mode="direct_ad">
+                  Chọn trực tiếp QC
                 </button>
               </div>
-              <div class="studio-form-grid-2" style="margin-bottom: 0;">
-                <div>
-                  <label class="studio-sub-label" for="edit-report-gen-date">Ngày lập</label>
-                  <input type="date" id="edit-report-gen-date" class="seline-input num" value="${escapeHtml(project.reportDate || getLocalIsoDate())}" />
+
+              <div class="studio-search-wrap">
+                <span class="studio-search-icon">${icon("search", 14)}</span>
+                <input type="text" id="report-camp-search" class="seline-input studio-search-input" value="${escapeHtml(uiState.searchQuery || "")}" placeholder="Tìm chiến dịch, nhóm QC hoặc bài QC..." />
+              </div>
+
+              <div class="studio-picker-presets">
+                <button type="button" class="studio-preset-btn" data-rs-action="picker-preset" data-preset="active">Chỉ đang hoạt động</button>
+                <button type="button" class="studio-preset-btn" data-rs-action="picker-preset" data-preset="spend">Có chi tiêu</button>
+                <button type="button" class="studio-preset-btn" data-rs-action="picker-preset" data-preset="all_visible">Chọn hết</button>
+                <button type="button" class="studio-preset-btn" data-rs-action="picker-preset" data-preset="none_visible">Bỏ chọn</button>
+              </div>
+
+              <div id="report-campaigns-checklist" class="report-camp-checklist studio-checklist-scroll">
+                ${picker.checklistHtml}
+              </div>
+            </div>
+          </details>
+
+          <!-- 3. Nhận xét Admin -->
+          <details class="studio-accordion bg-white border border-stone-200 rounded-xl" open>
+            <summary class="studio-accordion-summary">
+              <span class="text-[13px] font-semibold text-stone-950">3. Nhận xét Admin</span>
+              <span class="text-[11px] text-stone-500">3 mục</span>
+            </summary>
+            <div class="studio-accordion-body">
+              <div class="flex justify-end mb-2">
+                <button type="button" class="btn-ghost btn-sm" data-rs-action="auto-eval">Tự động gợi ý</button>
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" for="edit-eval-ketqua">1. Kết quả</label>
+                <textarea id="edit-eval-ketqua" class="seline-textarea" placeholder="Nhập tóm tắt kết quả chiến dịch trong kỳ...">${escapeHtml(project.evaluation?.ketQua || "")}</textarea>
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" for="edit-eval-danhgia">2. Đánh giá</label>
+                <textarea id="edit-eval-danhgia" class="seline-textarea" placeholder="Đánh giá nhóm/bài hiệu quả nhất, CP/KQ...">${escapeHtml(project.evaluation?.danhGia || "")}</textarea>
+              </div>
+
+              <div class="form-group mb-0">
+                <label class="form-label" for="edit-eval-toiuu">3. Thực hiện tối ưu</label>
+                <textarea id="edit-eval-toiuu" class="seline-textarea" placeholder="Đề xuất tắt nhóm kém, tăng ngân sách nhóm tốt...">${escapeHtml(project.evaluation?.toiUu || "")}</textarea>
+              </div>
+            </div>
+          </details>
+
+          <!-- 4. Giao diện & Tùy chọn trang in -->
+          <details class="studio-accordion bg-white border border-stone-200 rounded-xl" open>
+            <summary class="studio-accordion-summary">
+              <span class="text-[13px] font-semibold text-stone-950">4. Giao diện &amp; Tùy chọn trang in</span>
+            </summary>
+            <div class="studio-accordion-body">
+              <div class="form-group">
+                <label class="form-label" for="select-pdf-theme">Giao diện PDF A4</label>
+                <select id="select-pdf-theme" class="seline-select">
+                  <option value="modern" ${opts.pdfTheme === "modern" ? "selected" : ""}>Bản mới — Seline Hiện đại</option>
+                  <option value="classic" ${opts.pdfTheme === "classic" ? "selected" : ""}>Bản cũ — Xanh lá truyền thống</option>
+                </select>
+                <div class="studio-theme-pills">
+                  <button type="button" class="picker-mode-btn ${opts.pdfTheme === "modern" ? "active" : ""}" data-rs-action="set-pdf-theme" data-pdf-theme="modern">
+                    Bản mới (Seline)
+                  </button>
+                  <button type="button" class="picker-mode-btn ${opts.pdfTheme === "classic" ? "active" : ""}" data-rs-action="set-pdf-theme" data-pdf-theme="classic">
+                    Bản cũ (Xanh lá)
+                  </button>
                 </div>
-                <div>
-                  <label class="studio-sub-label" for="edit-report-gen-time">Giờ lập</label>
-                  <input type="time" id="edit-report-gen-time" class="seline-input num" value="${escapeHtml(project.reportTime || getLocalTimeHM())}" />
-                </div>
+              </div>
+
+              <div class="form-group mb-2">
+                <label class="form-label" for="toggle-pdf-row-level">Cấp dòng bảng kết quả</label>
+                <select id="toggle-pdf-row-level" class="seline-select">
+                  <option value="adset" ${opts.reportRowLevel === "adset" ? "selected" : ""}>Gom theo Nhóm quảng cáo (Ad Set)</option>
+                  <option value="ad" ${opts.reportRowLevel === "ad" ? "selected" : ""}>Chi tiết từng Quảng cáo lẻ (Ad)</option>
+                </select>
+              </div>
+
+              <div class="studio-checkbox-list">
+                <label class="studio-check-row">
+                  <input type="checkbox" id="toggle-pdf-show-charts" ${opts.showCharts ? "checked" : ""} />
+                  <span>Bao gồm khối Biểu đồ phân tích hiệu quả (2 biểu đồ vector SVG)</span>
+                </label>
+                <label class="studio-check-row">
+                  <input type="checkbox" id="toggle-pdf-active-only" ${opts.onlyActiveAds ? "checked" : ""} />
+                  <span>Chỉ hiện quảng cáo đang hoạt động / có chi tiêu</span>
+                </label>
+                <label class="studio-check-row">
+                  <input type="checkbox" id="toggle-pdf-extended-cols" ${opts.showExtendedCols ? "checked" : ""} />
+                  <span>Hiển thị cột mở rộng (Tên chiến dịch, CPC, GMV)</span>
+                </label>
+                <label class="studio-check-row">
+                  <input type="checkbox" id="toggle-page2-meta" ${opts.showPage2 ? "checked" : ""} />
+                  <span>Bao gồm Trang 2 (Bảng kiểu Meta Ads Manager)</span>
+                </label>
+                <label class="studio-check-row">
+                  <input type="checkbox" id="toggle-page3-daily" ${opts.showPage3 ? "checked" : ""} />
+                  <span>Bao gồm Trang 3 (Số liệu hàng ngày)</span>
+                </label>
               </div>
             </div>
-
-            <div class="form-group">
-              <label class="form-label" for="edit-linked-account">Tài khoản Meta Ads liên kết</label>
-              <select id="edit-linked-account" class="seline-select">
-                ${accountOptionsHtml}
-              </select>
-            </div>
-
-            <div class="form-group" style="margin-bottom: 0;">
-              <label class="form-label" for="edit-vat-note">Ghi chú thuế VAT trên PDF</label>
-              <input type="text" id="edit-vat-note" class="seline-input" value="${escapeHtml(project.vatNote || "Chi phí quảng cáo chưa gồm VAT 10%.")}" />
-            </div>
-          </section>
-
-          <!-- 2. 3-Tier Picker -->
-          <section class="studio-card">
-            <div class="studio-card-header" style="margin-bottom: 8px;">
-              <div class="studio-card-title">
-                ${icon("layers", 15)}
-                <span>2. Chọn Nhóm QC / Quảng cáo in PDF</span>
-              </div>
-              <span id="report-camp-selected-badge" class="status-tag num">${picker.selectedCount} in PDF / ${picker.totalCount} tổng</span>
-            </div>
-
-            <div class="studio-picker-meta-row num">
-              <span>${picker.campCount} chiến dịch · ${picker.adsetCount} nhóm QC</span>
-              <span>Chế độ bảng: ${opts.reportRowLevel === "ad" ? "Quảng cáo lẻ" : "Nhóm QC"}</span>
-            </div>
-
-            <div class="picker-mode-tabs">
-              <button type="button" id="report-mode-btn-tree" class="picker-mode-btn ${uiState.pickerMode !== "direct_ad" ? "active" : ""}" data-rs-action="set-picker-mode" data-picker-mode="tree">
-                Theo cây Nhóm QC ▸ QC con
-              </button>
-              <button type="button" id="report-mode-btn-direct_ad" class="picker-mode-btn ${uiState.pickerMode === "direct_ad" ? "active" : ""}" data-rs-action="set-picker-mode" data-picker-mode="direct_ad">
-                Chọn trực tiếp Quảng cáo
-              </button>
-            </div>
-
-            <div class="studio-search-wrap">
-              <span class="studio-search-icon">${icon("search", 14)}</span>
-              <input type="text" id="report-camp-search" class="seline-input studio-search-input" value="${escapeHtml(uiState.searchQuery || "")}" placeholder="Tìm chiến dịch, nhóm QC hoặc bài quảng cáo..." />
-            </div>
-
-            <div class="studio-picker-presets">
-              <button type="button" class="studio-preset-btn" data-rs-action="picker-preset" data-preset="active">Chỉ đang hoạt động</button>
-              <button type="button" class="studio-preset-btn" data-rs-action="picker-preset" data-preset="spend">Có chi tiêu</button>
-              <button type="button" class="studio-preset-btn" data-rs-action="picker-preset" data-preset="all_visible">Chọn hết</button>
-              <button type="button" class="studio-preset-btn" data-rs-action="picker-preset" data-preset="none_visible">Bỏ chọn</button>
-            </div>
-
-            <div id="report-campaigns-checklist" class="report-camp-checklist studio-checklist-scroll">
-              ${picker.checklistHtml}
-            </div>
-          </section>
-
-          <!-- 3. Admin Evaluation -->
-          <section class="studio-card">
-            <div class="studio-card-header">
-              <div class="studio-card-title">
-                ${icon("sparkles", 15)}
-                <span>3. Nhận xét &amp; Tối ưu (Admin)</span>
-              </div>
-              <button type="button" class="btn-outline-cyan btn-sm" data-rs-action="auto-eval">
-                ${icon("sparkles", 13)}
-                <span>Tự động gợi ý</span>
-              </button>
-            </div>
-
-            <div class="form-group">
-              <label class="form-label" for="edit-eval-ketqua">1. KẾT QUẢ</label>
-              <textarea id="edit-eval-ketqua" class="seline-textarea" placeholder="Nhập tóm tắt kết quả chiến dịch trong kỳ...">${escapeHtml(project.evaluation?.ketQua || "")}</textarea>
-            </div>
-
-            <div class="form-group">
-              <label class="form-label" for="edit-eval-danhgia">2. ĐÁNH GIÁ</label>
-              <textarea id="edit-eval-danhgia" class="seline-textarea" placeholder="Đánh giá nhóm/bài hiệu quả nhất, CP/KQ...">${escapeHtml(project.evaluation?.danhGia || "")}</textarea>
-            </div>
-
-            <div class="form-group" style="margin-bottom: 0;">
-              <label class="form-label" for="edit-eval-toiuu">3. THỰC HIỆN TỐI ƯU</label>
-              <textarea id="edit-eval-toiuu" class="seline-textarea" placeholder="Đề xuất tắt nhóm kém, tăng ngân sách nhóm tốt...">${escapeHtml(project.evaluation?.toiUu || "")}</textarea>
-            </div>
-          </section>
-
-          <!-- 4. PDF Theme & Configuration Controls -->
-          <section class="studio-card">
-            <div class="studio-card-header">
-              <div class="studio-card-title">
-                ${icon("sliders", 15)}
-                <span>4. Cấu hình Giao diện &amp; Trang in PDF</span>
-              </div>
-            </div>
-
-            <div class="form-group">
-              <label class="form-label" for="select-pdf-theme">Giao diện PDF A4</label>
-              <select id="select-pdf-theme" class="seline-select">
-                <option value="modern" ${opts.pdfTheme === "modern" ? "selected" : ""}>Bản mới — Seline Hiện đại</option>
-                <option value="classic" ${opts.pdfTheme === "classic" ? "selected" : ""}>Bản cũ — Xanh lá truyền thống</option>
-              </select>
-              <div class="studio-theme-pills">
-                <button type="button" class="picker-mode-btn ${opts.pdfTheme === "modern" ? "active" : ""}" data-rs-action="set-pdf-theme" data-pdf-theme="modern">
-                  Bản mới (Seline)
-                </button>
-                <button type="button" class="picker-mode-btn ${opts.pdfTheme === "classic" ? "active" : ""}" data-rs-action="set-pdf-theme" data-pdf-theme="classic">
-                  Bản cũ (Xanh lá)
-                </button>
-              </div>
-            </div>
-
-            <div class="form-group" style="margin-bottom: 8px;">
-              <label class="form-label" for="toggle-pdf-row-level">Cấp dòng bảng kết quả</label>
-              <select id="toggle-pdf-row-level" class="seline-select">
-                <option value="adset" ${opts.reportRowLevel === "adset" ? "selected" : ""}>Gom theo Nhóm quảng cáo (Ad Set)</option>
-                <option value="ad" ${opts.reportRowLevel === "ad" ? "selected" : ""}>Chi tiết từng Quảng cáo lẻ (Ad)</option>
-              </select>
-            </div>
-
-            <div class="studio-checkbox-list">
-              <label class="studio-check-row">
-                <input type="checkbox" id="toggle-pdf-show-charts" ${opts.showCharts ? "checked" : ""} />
-                <span>Bao gồm khối Biểu đồ phân tích hiệu quả (2 biểu đồ vector SVG)</span>
-              </label>
-              <label class="studio-check-row">
-                <input type="checkbox" id="toggle-pdf-active-only" ${opts.onlyActiveAds ? "checked" : ""} />
-                <span>Chỉ hiện quảng cáo đang hoạt động / có chi tiêu</span>
-              </label>
-              <label class="studio-check-row">
-                <input type="checkbox" id="toggle-pdf-extended-cols" ${opts.showExtendedCols ? "checked" : ""} />
-                <span>Hiển thị cột mở rộng (Tên chiến dịch, CPC, GMV)</span>
-              </label>
-              <label class="studio-check-row">
-                <input type="checkbox" id="toggle-page2-meta" ${opts.showPage2 ? "checked" : ""} />
-                <span>Bao gồm Trang 2 (Bảng kiểu Meta Ads Manager)</span>
-              </label>
-              <label class="studio-check-row">
-                <input type="checkbox" id="toggle-page3-daily" ${opts.showPage3 ? "checked" : ""} />
-                <span>Bao gồm Trang 3 (Số liệu hàng ngày)</span>
-              </label>
-            </div>
-          </section>
-
-          <!-- Sidebar Footer Actions -->
-          <div class="studio-card studio-action-footer">
-            <button type="button" class="btn-ghost" data-rs-action="save-draft">
-              ${icon("check", 15)}
-              <span>Lưu bản nháp</span>
-            </button>
-            <button type="button" class="btn-outline-cyan" data-rs-action="approve-export">
-              ${icon("eye", 15)}
-              <span>Xem &amp; Duyệt xuất PDF</span>
-            </button>
-          </div>
+          </details>
         </aside>
 
-        <!-- RIGHT LIVE A4 PREVIEW -->
-        <section class="studio-preview-column">
+        <!-- RIGHT LIVE A4 PREVIEW CANVAS -->
+        <section class="studio-preview-column min-w-0 flex flex-col gap-3 xl:overflow-hidden">
           <div class="pdf-toolbar-controls no-print">
             <div class="pdf-toolbar-meta">
-              <span class="status-tag">
-                ${icon("eye", 13)}
-                <span>Xem trước A4 trực tiếp</span>
-              </span>
-              <span id="preview-account-indicator" class="muted-text">
+              <span class="status-tag">Xem trước A4 trực tiếp</span>
+              <span id="preview-account-indicator" class="text-[12px] text-stone-500">
                 ${linkedAcc ? `Tài khoản Ads: ${escapeHtml(linkedAcc.name)} (${escapeHtml(linkedAcc.id)})` : "Chưa nối tài khoản"}
               </span>
               <span id="preview-theme-badge" class="status-tag">${escapeHtml(themeLabel)}</span>
@@ -499,13 +465,10 @@ export function renderReportStudioView({
                 ${opts.showCharts ? "Kèm biểu đồ phân tích" : "Không kèm biểu đồ"}
               </span>
             </div>
-            <button type="button" class="btn-ghost btn-sm" data-rs-action="quick-print">
-              ${icon("printer", 13)}
-              <span>In nhanh (Ctrl+P)</span>
-            </button>
+            <button type="button" class="btn-ghost btn-sm" data-rs-action="quick-print">In nhanh (Ctrl+P)</button>
           </div>
 
-          <div class="pdf-preview-shell">
+          <div class="pdf-preview-shell bg-stone-100/80 rounded-xl border border-stone-200 p-6 overflow-y-auto flex-1">
             <div id="pdf-printable-area" class="pdf-a4-sheet">
               ${previewHtml}
             </div>

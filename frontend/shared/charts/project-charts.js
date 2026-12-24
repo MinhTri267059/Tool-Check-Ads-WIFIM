@@ -19,10 +19,10 @@ import {
   SELINE_COLORS
 } from "./seline-theme.js";
 
-function truncateLabel(text, maxLen = 20) {
+function truncateLabel(text, maxLen = 26) {
   const s = String(text || "").trim();
   if (s.length <= maxLen) return s;
-  return `${s.slice(0, Math.max(1, maxLen - 1))}…`;
+  return `${s.slice(0, Math.max(1, maxLen))}…`;
 }
 
 function formatSignedDelta(delta) {
@@ -106,10 +106,10 @@ export function buildProjectDailyComboOption(
     return {
       mode: "daily",
       option: {
-        grid: { top: 36, right: 52, bottom: 28, left: 54, containLabel: false },
+        grid: { top: 44, right: 54, bottom: 28, left: 54, containLabel: false },
         legend: {
           top: 0,
-          right: 0,
+          left: 0,
           data: ["Chi phí", rightName]
         },
         tooltip: {
@@ -254,10 +254,10 @@ export function buildProjectDailyComboOption(
   return {
     mode: "single_day_compare",
     option: {
-      grid: { top: 38, right: 16, bottom: 28, left: 42, containLabel: false },
+      grid: { top: 44, right: 16, bottom: 28, left: 42, containLabel: false },
       legend: {
         top: 0,
-        right: 0,
+        left: 0,
         data: ["Kỳ này", "Kỳ đối chiếu"]
       },
       tooltip: {
@@ -397,10 +397,10 @@ export function buildProjectContributionOption(
   return {
     rows: ranked,
     option: {
-      grid: { top: 34, right: 24, bottom: 24, left: 132, containLabel: false },
+      grid: { top: 38, right: 24, bottom: 20, left: 12, containLabel: true },
       legend: {
         top: 0,
-        right: 0,
+        left: 0,
         data: ["% Chi phí", "% Tin nhắn"]
       },
       tooltip: {
@@ -424,7 +424,7 @@ export function buildProjectContributionOption(
       },
       yAxis: {
         type: "category",
-        data: reversed.map((r) => truncateLabel(r.name, 18))
+        data: reversed.map((r) => truncateLabel(r.name, 26))
       },
       series: [
         {
@@ -742,7 +742,7 @@ export function buildProjectPeriodDeltaOption(adGroups, { onlyActive = true } = 
     hasComparison: true,
     items,
     option: {
-      grid: { top: 20, right: 56, bottom: 26, left: 84, containLabel: false },
+      grid: { top: 20, right: 56, bottom: 20, left: 12, containLabel: true },
       tooltip: {
         trigger: "axis",
         axisPointer: { type: "shadow" },
@@ -764,7 +764,7 @@ export function buildProjectPeriodDeltaOption(adGroups, { onlyActive = true } = 
       },
       yAxis: {
         type: "category",
-        data: reversed.map((it) => it.label)
+        data: reversed.map((it) => truncateLabel(it.label, 26))
       },
       series: [
         {
@@ -829,7 +829,7 @@ export function buildPdfProjectChartsHtml(prepOrOpts = {}, extraOpts = {}) {
     );
     leftOption = {
       ...built.option,
-      grid: { top: 32, right: 44, bottom: 26, left: 48, containLabel: false }
+      grid: { top: 42, right: 44, bottom: 26, left: 48, containLabel: false }
     };
   } else {
     leftTitle = "Phễu chuyển đổi hiệu quả quảng cáo";
@@ -869,7 +869,7 @@ export function buildPdfProjectChartsHtml(prepOrOpts = {}, extraOpts = {}) {
   });
   const rightOption = {
     ...rightBuilt.option,
-    grid: { top: 30, right: 20, bottom: 22, left: 112, containLabel: false }
+    grid: { top: 34, right: 20, bottom: 16, left: 12, containLabel: true }
   };
 
   // Ensure accentColor is explicitly present even when rightBuilt is empty

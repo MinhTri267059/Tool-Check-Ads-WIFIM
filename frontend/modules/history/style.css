@@ -8,14 +8,6 @@
   gap: 18px;
 }
 
-.history-tabs-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
 .history-tab-count {
   display: inline-flex;
   align-items: center;

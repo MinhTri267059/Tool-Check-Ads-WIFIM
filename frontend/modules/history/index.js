@@ -7,7 +7,7 @@ import { escapeHtml, getLocalIsoDate } from "../../core/format.js";
 import { openHtmlPreviewModal, showToast } from "../../core/modals.js";
 import { EMPTY_CLEAN_STATE, store } from "../../core/store.js";
 import { buildReportA4SheetHtml } from "../../shared/report-a4/index.js";
-import { HISTORY_TABS, renderHistoryView } from "./view.js";
+import { HISTORY_TABS, renderHistoryTabContent, renderHistoryView } from "./view.js";
 
 const LEGACY_STORAGE_KEYS = [
   "seline_ads_state_v1",
@@ -19,7 +19,9 @@ let mountedEl = null;
 let routeCtx = null;
 let unsubscribe = null;
 let clickHandler = null;
+let inputHandler = null;
 let activeTab = "reports";
+let searchQuery = "";
 let isRefreshingStats = false;
 let isResetting = false;
 
@@ -43,6 +45,7 @@ function render() {
     printedReports: state.printedReports || [],
     scanSnapshots: state.scanSnapshots || [],
     syncLogs: state.syncLogs || [],
+    searchQuery,
     dbStats: state.dbStats || null,
     isRefreshingStats,
     isResetting
@@ -389,7 +392,25 @@ export default {
       }
     };
 
+    inputHandler = (e) => {
+      const searchInput = e.target.closest("#history-search-input");
+      if (!searchInput || !mountedEl) return;
+      searchQuery = searchInput.value || "";
+      const panelEl = mountedEl.querySelector("#history-tab-panel");
+      if (panelEl) {
+        const state = store.getState();
+        panelEl.innerHTML = renderHistoryTabContent({
+          activeTab,
+          printedReports: state.printedReports || [],
+          scanSnapshots: state.scanSnapshots || [],
+          syncLogs: state.syncLogs || [],
+          searchQuery
+        });
+      }
+    };
+
     outletEl.addEventListener("click", clickHandler);
+    outletEl.addEventListener("input", inputHandler);
   },
 
   unmount() {
@@ -400,9 +421,14 @@ export default {
     if (mountedEl && clickHandler) {
       mountedEl.removeEventListener("click", clickHandler);
     }
+    if (mountedEl && inputHandler) {
+      mountedEl.removeEventListener("input", inputHandler);
+    }
     mountedEl = null;
     routeCtx = null;
     clickHandler = null;
+    inputHandler = null;
+    searchQuery = "";
     isRefreshingStats = false;
     isResetting = false;
   }

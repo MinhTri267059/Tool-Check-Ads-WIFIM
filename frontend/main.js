@@ -1,6 +1,6 @@
 /**
- * Application bootstrap: hydrates central store from /api/data, binds Top Nav & Contextual Filter Bar,
- * initializes shared modals, and starts the History API clean-URL router.
+ * Application bootstrap: hydrates central store from /api/data, binds Fixed Left Sidebar,
+ * Slim 52px Contextual Topbar & Date Popover, initializes shared modals, and starts clean-URL router.
  */
 
 import { fetchAppState, fetchDbStats } from "./core/api.js";
@@ -8,6 +8,7 @@ import {
   buildFbDatePresets,
   computePreviousWindow,
   escapeHtml,
+  fmtVN,
   formatDateTimeRangeLabel,
   formatIsoToVNDate,
   getLocalIsoDate
@@ -28,12 +29,69 @@ const LOCAL_STORAGE_KEY = "seline_ads_state_v3_clean";
 let router = null;
 let isSyncing = false;
 
+export function computeTopbarBreadcrumb(route, state = {}) {
+  const pathname = route?.pathname || "/dashboard";
+  if (pathname === "/dashboard") return "Tổng quan hệ thống";
+  if (pathname.startsWith("/projects/")) {
+    const rawId = route?.params?.id || pathname.slice("/projects/".length);
+    const decodedId = rawId ? decodeURIComponent(rawId) : "";
+    const proj = (state?.projects || []).find((p) => p.id === rawId || p.id === decodedId);
+    return proj?.name ? `Dự án / ${proj.name}` : "Dự án / Chi tiết";
+  }
+  if (pathname === "/accounts") return "Tài khoản & Dự án";
+  if (pathname === "/reports") return "Xuất báo cáo PDF";
+  if (pathname === "/batch") return "Báo cáo hàng loạt";
+  if (pathname === "/history") return "Lịch sử & Bản lưu";
+  return "Tổng quan hệ thống";
+}
+
+export function renderSidebarProjectsHtml(projects = [], activeProjectId = "") {
+  if (!Array.isArray(projects) || projects.length === 0) {
+    return `<div class="sidebar-projects-empty">Chưa có dự án nào</div>`;
+  }
+  return projects
+    .map((p) => {
+      const isActive = Boolean(activeProjectId && p.id === activeProjectId);
+      const href = `/projects/${encodeURIComponent(p.id)}`;
+      return `<a href="${href}" class="sidebar-project-item${isActive ? " active" : ""}" data-route="${href}" title="${escapeHtml(p.name)}"><span class="sidebar-project-dot" aria-hidden="true"></span><span class="truncate">${escapeHtml(p.name)}</span></a>`;
+    })
+    .join("");
+}
+
 function hydrateStaticIcons() {
   document.querySelectorAll("[data-icon]").forEach((el) => {
     const name = el.getAttribute("data-icon");
-    const size = Number(el.getAttribute("data-icon-size")) || 16;
+    const size = Number(el.getAttribute("data-icon-size")) || 15;
     el.innerHTML = icon(name, size);
   });
+}
+
+function setDatePopoverOpen(open) {
+  const popover = document.getElementById("date-filter-popover");
+  const trigger = document.getElementById("btn-date-popover");
+  if (!popover) return;
+  const nextOpen = Boolean(open);
+  popover.hidden = !nextOpen;
+  if (trigger) {
+    trigger.setAttribute("aria-expanded", String(nextOpen));
+    trigger.classList.toggle("active", nextOpen);
+  }
+}
+
+function setMobileSidebarOpen(open) {
+  const sidebar = document.getElementById("app-sidebar");
+  const backdrop = document.getElementById("mobile-sidebar-backdrop");
+  const toggleBtn = document.getElementById("btn-mobile-sidebar");
+  const nextOpen = Boolean(open);
+  if (sidebar) {
+    sidebar.classList.toggle("is-mobile-open", nextOpen);
+  }
+  if (backdrop) {
+    backdrop.hidden = !nextOpen;
+  }
+  if (toggleBtn) {
+    toggleBtn.setAttribute("aria-expanded", String(nextOpen));
+  }
 }
 
 function createLazyRouteModule(id, modulePath) {
@@ -53,11 +111,10 @@ function createLazyRouteModule(id, modulePath) {
         if (outletEl) {
           outletEl.innerHTML = `
             <div class="empty-state-card">
-              <div class="caption-text">MODULE CHƯA SẴN SÀNG</div>
-              <h2 class="subheading" style="margin-top: 8px;">Không thể nạp màn hình "${escapeHtml(id)}"</h2>
+              <h2 class="subheading">Không thể nạp màn hình "${escapeHtml(id)}"</h2>
               <p class="muted-text" style="margin-top: 6px;">${escapeHtml(err?.message || "Module đang được hoàn thiện.")}</p>
               <div style="margin-top: 16px;">
-                <a href="/accounts" class="btn-outline-cyan btn-sm" data-route="/accounts">Mở Tài khoản &amp; Dự án</a>
+                <a href="/accounts" class="btn-ghost btn-sm" data-route="/accounts">Mở Tài khoản &amp; Dự án</a>
               </div>
             </div>
           `;
@@ -100,6 +157,16 @@ function updateShellChrome(state, route) {
   const projects = state.projects || [];
   const batches = state.batchReports || [];
 
+  const activeProjId =
+    route?.pathname?.startsWith("/projects/") && route?.params?.id
+      ? decodeURIComponent(route.params.id)
+      : "";
+
+  const breadcrumbEl = document.getElementById("topbar-breadcrumb");
+  if (breadcrumbEl) {
+    breadcrumbEl.textContent = computeTopbarBreadcrumb(route, state);
+  }
+
   const countEl = document.getElementById("top-accounts-count-label");
   if (countEl) {
     countEl.textContent = `${accounts.length} TK Ads · ${projects.length} dự án`;
@@ -118,8 +185,6 @@ function updateShellChrome(state, route) {
 
   const globalSel = document.getElementById("global-project-select");
   if (globalSel) {
-    const activeProjId =
-      route?.pathname?.startsWith("/projects/") && route?.params?.id ? route.params.id : "";
     if (projects.length === 0) {
       globalSel.innerHTML = `<option value="">-- Chưa có dự án --</option>`;
     } else {
@@ -132,6 +197,11 @@ function updateShellChrome(state, route) {
         .join("");
       globalSel.innerHTML = placeholder + opts;
     }
+  }
+
+  const pinnedListEl = document.getElementById("sidebar-projects-list");
+  if (pinnedListEl) {
+    pinnedListEl.innerHTML = renderSidebarProjectsHtml(projects, activeProjId);
   }
 
   const lastSyncEl = document.getElementById("last-sync-label");
@@ -157,7 +227,10 @@ function syncFilterBarVisibilityAndValues(route) {
   const isProjectDetail = pathname.startsWith("/projects/");
   const shouldShow = isDashboard || isProjectDetail;
   filterBar.hidden = !shouldShow;
-  if (!shouldShow) return;
+  if (!shouldShow) {
+    setDatePopoverOpen(false);
+    return;
+  }
 
   const f = store.getDashboardFilter();
   const project = isProjectDetail && route?.params?.id ? store.getProjectById(route.params.id) : null;
@@ -189,10 +262,9 @@ function syncFilterBarVisibilityAndValues(route) {
 
 function updateActiveNavLinks(route) {
   const pathname = route?.pathname || "/dashboard";
-  const targetNav = pathname.startsWith("/projects/") ? "/dashboard" : pathname;
-  document.querySelectorAll(".nav-center .nav-link[data-route]").forEach((link) => {
+  document.querySelectorAll("#app-sidebar .sidebar-nav-link[data-route]").forEach((link) => {
     const linkRoute = link.getAttribute("data-route");
-    link.classList.toggle("active", linkRoute === targetNav);
+    link.classList.toggle("active", linkRoute === pathname);
   });
 }
 
@@ -250,6 +322,41 @@ function wireFilterBarEvents() {
   const cmpPresetEl = document.getElementById("fb-compare-preset");
   const cmpStartEl = document.getElementById("fb-cmp-start-date");
   const cmpEndEl = document.getElementById("fb-cmp-end-date");
+  const popoverTrigger = document.getElementById("btn-date-popover");
+  const popoverPanel = document.getElementById("date-filter-popover");
+
+  popoverTrigger?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const isHidden = popoverPanel ? popoverPanel.hidden : true;
+    setDatePopoverOpen(isHidden);
+  });
+
+  document.getElementById("btn-close-date-popover")?.addEventListener("click", () => {
+    setDatePopoverOpen(false);
+  });
+
+  document.getElementById("btn-apply-date-popover")?.addEventListener("click", () => {
+    setDatePopoverOpen(false);
+  });
+
+  document.addEventListener("mousedown", (e) => {
+    if (!popoverPanel || popoverPanel.hidden) return;
+    const target = e.target;
+    if (popoverPanel.contains(target) || popoverTrigger?.contains(target)) return;
+    setDatePopoverOpen(false);
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      if (popoverPanel && !popoverPanel.hidden) {
+        setDatePopoverOpen(false);
+      }
+      const sidebar = document.getElementById("app-sidebar");
+      if (sidebar?.classList.contains("is-mobile-open")) {
+        setMobileSidebarOpen(false);
+      }
+    }
+  });
 
   presetEl?.addEventListener("change", () => {
     const presetKey = presetEl.value;
@@ -330,6 +437,7 @@ function wireFilterBarEvents() {
 
 async function triggerManualSync() {
   if (isSyncing) return;
+  setDatePopoverOpen(false);
   const state = store.getState();
   const route = router?.getCurrentRoute();
   const isProjectDetail = route?.pathname?.startsWith("/projects/") && route?.params?.id;
@@ -371,7 +479,7 @@ async function triggerManualSync() {
     for (let i = 0; i < targets.length; i++) {
       const proj = targets[i];
       if (btn) {
-        btn.innerHTML = `${icon("refresh", 15)}<span>Đang quét ${i + 1}/${targets.length}: ${escapeHtml(proj.name)}...</span>`;
+        btn.innerHTML = `${icon("refresh", 14)}<span>Đang quét ${i + 1}/${targets.length}: ${escapeHtml(proj.name)}...</span>`;
       }
       const res = await syncSingleProject(proj.id, {
         datePreset,
@@ -433,11 +541,13 @@ function wireNavigationEvents() {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
     const targetUrl = link.getAttribute("data-route") || link.getAttribute("href") || "/dashboard";
+    setMobileSidebarOpen(false);
     router?.navigate(targetUrl);
   });
 
   document.getElementById("global-project-select")?.addEventListener("change", (e) => {
     const val = e.target.value;
+    setMobileSidebarOpen(false);
     if (!val || val === "__ALL__") {
       router?.navigate("/dashboard");
       return;
@@ -446,10 +556,21 @@ function wireNavigationEvents() {
     router?.navigate(`/projects/${encodeURIComponent(val)}`);
   });
 
+  document.getElementById("btn-mobile-sidebar")?.addEventListener("click", () => {
+    const sidebar = document.getElementById("app-sidebar");
+    const isOpen = Boolean(sidebar?.classList.contains("is-mobile-open"));
+    setMobileSidebarOpen(!isOpen);
+  });
+  document.getElementById("btn-close-mobile-sidebar")?.addEventListener("click", () => setMobileSidebarOpen(false));
+  document.getElementById("mobile-sidebar-backdrop")?.addEventListener("click", () => setMobileSidebarOpen(false));
+
   document.getElementById("btn-nav-add-account")?.addEventListener("click", () => openAddAccountModal());
   document.getElementById("btn-nav-add-project")?.addEventListener("click", () => openAddProjectModal());
   document.getElementById("btn-nav-help")?.addEventListener("click", () => openLoginGuideModal());
-  document.getElementById("btn-footer-history")?.addEventListener("click", () => router?.navigate("/history"));
+  document.getElementById("btn-footer-history")?.addEventListener("click", () => {
+    setMobileSidebarOpen(false);
+    router?.navigate("/history");
+  });
 }
 
 async function bootstrap() {
@@ -506,8 +627,10 @@ async function bootstrap() {
     ],
     onRouteChange(route) {
       if (route?.pathname?.startsWith("/projects/") && route?.params?.id) {
-        store.setCurrentProjectId(route.params.id);
+        store.setCurrentProjectId(decodeURIComponent(route.params.id));
       }
+      setDatePopoverOpen(false);
+      setMobileSidebarOpen(false);
       updateActiveNavLinks(route);
       syncFilterBarVisibilityAndValues(route);
       updateShellChrome(store.getState(), route);

@@ -17,10 +17,10 @@ import {
 } from "../adgroups.js";
 import { CHART_FONT_FAMILY, SELINE_COLORS, SELINE_PALETTE } from "./seline-theme.js";
 
-function truncateLabel(text, maxLen = 18) {
+function truncateLabel(text, maxLen = 26) {
   const s = String(text || "").trim();
   if (s.length <= maxLen) return s;
-  return `${s.slice(0, Math.max(1, maxLen - 1))}…`;
+  return `${s.slice(0, Math.max(1, maxLen))}…`;
 }
 
 function getFilteredProjectAdGroups(project, onlyActive = true) {
@@ -337,10 +337,16 @@ export function buildDashboardProjectComboOption(
       shownProjects: selected.length
     },
     option: {
-      grid: { top: 36, right: 54, bottom: 38, left: 54, containLabel: false },
+      grid: {
+        top: 44,
+        right: 54,
+        bottom: selected.length > 6 ? 36 : 28,
+        left: 54,
+        containLabel: false
+      },
       legend: {
         top: 0,
-        right: 0,
+        left: 0,
         data: ["Chi phí", lineLabel]
       },
       tooltip: {
@@ -493,10 +499,10 @@ export function buildDashboardDailyTrendOption(
     return {
       mode: "daily",
       option: {
-        grid: { top: 36, right: 48, bottom: 28, left: 54, containLabel: false },
+        grid: { top: 44, right: 48, bottom: 28, left: 54, containLabel: false },
         legend: {
           top: 0,
-          right: 0,
+          left: 0,
           data: ["Chi phí", "Tin nhắn"]
         },
         tooltip: {
@@ -578,10 +584,10 @@ export function buildDashboardDailyTrendOption(
   return {
     mode: "single_day",
     option: {
-      grid: { top: 34, right: 24, bottom: 26, left: 118, containLabel: false },
+      grid: { top: 54, right: 24, bottom: 26, left: 12, containLabel: true },
       legend: {
         top: 0,
-        right: 0,
+        left: 0,
         data: ["Chi phí", "Tin nhắn"]
       },
       tooltip: {
@@ -615,7 +621,7 @@ export function buildDashboardDailyTrendOption(
       ],
       yAxis: {
         type: "category",
-        data: topProjects.map((p) => truncateLabel(p.name, 16))
+        data: topProjects.map((p) => truncateLabel(p.name, 26))
       },
       series: [
         {

@@ -1,10 +1,8 @@
 /**
  * Pure Seline Editorial HTML view builders for /history:
- * - Tab 1: Printed PDF Reports (printedReports)
- * - Tab 2: Scan Snapshots (scanSnapshots)
- * - Tab 3: Sync Logs (syncLogs)
- * - Bottom Compact SQLite Storage Bar
- * Zero structural emojis; zero raw SQL table schema exposure.
+ * - Unified single card with 3 tabs + #history-search-input filter
+ * - Subtle bottom SQLite storage bar
+ * - Zero .caption-text, zero raw schema dumps, <= 1 icon (empty state only).
  */
 
 import { escapeHtml, fmtVN } from "../../core/format.js";
@@ -56,24 +54,49 @@ function getSyncLogMeta(logType) {
   return { dotClass: "", tagClass: "", label: "Hệ thống" };
 }
 
-function renderPrintedReportsTab(reports = []) {
-  if (!reports || reports.length === 0) {
-    return `
-      <div class="empty-state-card">
-        <div class="caption-text">KHO BÁO CÁO PDF ĐÃ XUẤT</div>
-        <h2 class="subheading" style="margin-top: 6px;">Chưa có báo cáo PDF nào được lưu</h2>
-        <p class="muted-text" style="max-width: 480px; margin: 8px auto 16px;">
-          Khi bạn duyệt và xuất PDF ở mục Xuất PDF hoặc Báo cáo hàng loạt, hồ sơ báo cáo sẽ tự động lưu tại đây để xem lại hoặc in lại bất kỳ lúc nào.
-        </p>
-        <button type="button" class="btn-ghost btn-sm" data-history-action="go-reports">
-          ${icon("file-text", 14)}
-          <span>Mở trang Xuất PDF</span>
-        </button>
+function renderHistoryEmptyState({ title, description, actionHtml = "" }) {
+  return `
+    <div class="py-12 px-6 text-center flex flex-col items-center">
+      <div class="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-stone-200 bg-stone-50 text-stone-900 mb-3">
+        ${icon("archive", 22)}
       </div>
-    `;
+      <h2 class="text-[14px] font-semibold text-stone-950">${escapeHtml(title)}</h2>
+      <p class="text-[12px] text-stone-500 max-w-[480px] mt-1.5 mb-4">${escapeHtml(description)}</p>
+      ${actionHtml}
+    </div>
+  `;
+}
+
+function matchesHistoryQuery(query, fields = []) {
+  const q = String(query || "").trim().toLowerCase();
+  if (!q) return true;
+  return fields.some((f) => String(f || "").toLowerCase().includes(q));
+}
+
+function renderPrintedReportsTab(reports = [], searchQuery = "") {
+  const filtered = (reports || []).filter((rep) =>
+    matchesHistoryQuery(searchQuery, [
+      rep.projectName,
+      rep.reportTitle,
+      rep.dateRange,
+      rep.accountName,
+      rep.accountId
+    ])
+  );
+
+  if (filtered.length === 0) {
+    return renderHistoryEmptyState({
+      title: searchQuery ? "Không tìm thấy báo cáo PDF phù hợp" : "Chưa có báo cáo PDF nào được lưu",
+      description: searchQuery
+        ? "Thử thay đổi từ khóa tìm kiếm theo tên dự án hoặc tiêu đề báo cáo."
+        : "Khi bạn duyệt và xuất PDF ở mục Xuất PDF hoặc Báo cáo hàng loạt, hồ sơ báo cáo sẽ tự động lưu tại đây để xem lại hoặc in lại.",
+      actionHtml: searchQuery
+        ? ""
+        : `<button type="button" class="btn-ghost btn-sm" data-history-action="go-reports">Mở trang Xuất PDF</button>`
+    });
   }
 
-  const rowsHtml = reports
+  const rowsHtml = filtered
     .map((rep, idx) => {
       const totals = resolveReportTotals(rep);
       const evalObj = rep.evaluation || {};
@@ -88,8 +111,8 @@ function renderPrintedReportsTab(reports = []) {
 
       return `
         <tr>
-          <td class="num" style="white-space: nowrap;">
-            <div class="history-title-main">PDF #${reports.length - idx}</div>
+          <td class="num whitespace-nowrap">
+            <div class="history-title-main">PDF #${filtered.length - idx}</div>
             <div class="history-sub-meta">${escapeHtml(rep.exportedAt || "—")}</div>
           </td>
           <td>
@@ -100,27 +123,18 @@ function renderPrintedReportsTab(reports = []) {
             ${
               snippet
                 ? `<span>${escapeHtml(snippet)}</span>`
-                : `<span class="muted-text">Chưa có tóm tắt nhận xét</span>`
+                : `<span class="text-stone-400">Chưa có tóm tắt nhận xét</span>`
             }
           </td>
-          <td class="text-right num" style="white-space: nowrap;">
-            <div class="history-title-main" style="font-weight: 600;">${fmtVN(totals.spend)}đ</div>
+          <td class="text-right num whitespace-nowrap">
+            <div class="history-title-main font-semibold">${fmtVN(totals.spend)}đ</div>
             <div class="history-sub-meta">${fmtVN(totals.messages)} tin nhắn</div>
           </td>
           <td class="text-right">
             <div class="history-row-actions">
-              <button type="button" class="btn-ghost btn-sm" data-history-action="preview-report" data-report-id="${escapeHtml(rep.id)}">
-                ${icon("eye", 13)}
-                <span>Xem &amp; In lại PDF</span>
-              </button>
-              <button type="button" class="btn-ghost btn-sm" data-history-action="print-report" data-report-id="${escapeHtml(rep.id)}" title="In nhanh báo cáo này">
-                ${icon("printer", 13)}
-                <span>In</span>
-              </button>
-              <button type="button" class="btn-ghost btn-sm" data-history-action="open-in-reports" data-report-id="${escapeHtml(rep.id)}">
-                ${icon("file-text", 13)}
-                <span>Mở trong Xuất PDF</span>
-              </button>
+              <button type="button" class="btn-ghost btn-sm" data-history-action="preview-report" data-report-id="${escapeHtml(rep.id)}">Xem A4</button>
+              <button type="button" class="btn-ghost btn-sm" data-history-action="print-report" data-report-id="${escapeHtml(rep.id)}" title="In nhanh báo cáo này">In lại</button>
+              <button type="button" class="btn-ghost btn-sm" data-history-action="open-in-reports" data-report-id="${escapeHtml(rep.id)}">Mở Studio</button>
             </div>
           </td>
         </tr>
@@ -129,51 +143,49 @@ function renderPrintedReportsTab(reports = []) {
     .join("");
 
   return `
-    <div class="flat-card shadowless history-panel-card">
-      <div class="history-panel-header">
-        <div>
-          <h2 class="subheading">Báo cáo PDF đã xuất (${reports.length})</h2>
-          <div class="muted-text">Xem trước bản A4 theo đúng giao diện đã chọn, in lại PDF hoặc mở lại trong Studio.</div>
-        </div>
-      </div>
-      <div class="table-wrapper" style="border: none; border-radius: 0;">
-        <table class="seline-table">
-          <thead>
-            <tr>
-              <th>Ngày xuất</th>
-              <th>Tiêu đề &amp; Kỳ báo cáo</th>
-              <th>Tóm tắt nhận xét Admin</th>
-              <th class="text-right">Chi phí / Tin nhắn</th>
-              <th class="text-right">Thao tác</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${rowsHtml}
-          </tbody>
-        </table>
-      </div>
+    <div class="table-wrapper border-0 rounded-none">
+      <table class="seline-table">
+        <thead>
+          <tr>
+            <th>Ngày xuất</th>
+            <th>Tiêu đề &amp; Kỳ báo cáo</th>
+            <th>Tóm tắt nhận xét Admin</th>
+            <th class="text-right">Chi phí / Tin nhắn</th>
+            <th class="text-right">Thao tác</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rowsHtml}
+        </tbody>
+      </table>
     </div>
   `;
 }
 
-function renderScanSnapshotsTab(snapshots = []) {
-  if (!snapshots || snapshots.length === 0) {
-    return `
-      <div class="empty-state-card">
-        <div class="caption-text">BẢN CHỤP DỮ LIỆU QUÉT</div>
-        <h2 class="subheading" style="margin-top: 6px;">Chưa có bản chụp dữ liệu nào</h2>
-        <p class="muted-text" style="max-width: 480px; margin: 8px auto 16px;">
-          Mỗi khi bạn nhấn Cập nhật số liệu trên Tổng quan hoặc Chi tiết dự án, hệ thống sẽ tự động đóng băng 1 bản chụp vào đây để đối chiếu hoặc khôi phục khi cần.
-        </p>
-        <button type="button" class="btn-ghost btn-sm" data-history-action="go-dashboard">
-          ${icon("dashboard", 14)}
-          <span>Đi tới Tổng quan</span>
-        </button>
-      </div>
-    `;
+function renderScanSnapshotsTab(snapshots = [], searchQuery = "") {
+  const filtered = (snapshots || []).filter((snap) =>
+    matchesHistoryQuery(searchQuery, [
+      snap.projectName,
+      snap.accountName,
+      snap.accountId,
+      snap.dateRange,
+      snap.scannedAt
+    ])
+  );
+
+  if (filtered.length === 0) {
+    return renderHistoryEmptyState({
+      title: searchQuery ? "Không tìm thấy bản chụp phù hợp" : "Chưa có bản chụp dữ liệu nào",
+      description: searchQuery
+        ? "Thử thay đổi từ khóa tìm kiếm theo tên dự án hoặc tài khoản Ads."
+        : "Mỗi khi bạn nhấn Cập nhật số liệu trên Tổng quan hoặc Chi tiết dự án, hệ thống sẽ tự động lưu 1 bản chụp vào đây để đối chiếu hoặc khôi phục.",
+      actionHtml: searchQuery
+        ? ""
+        : `<button type="button" class="btn-ghost btn-sm" data-history-action="go-dashboard">Đi tới Tổng quan</button>`
+    });
   }
 
-  const rowsHtml = snapshots
+  const rowsHtml = filtered
     .map((snap, idx) => {
       const adGroupCount = Array.isArray(snap.adGroups) ? snap.adGroups.length : 0;
       const spend = Number(snap.totals?.spend) || 0;
@@ -185,8 +197,8 @@ function renderScanSnapshotsTab(snapshots = []) {
 
       return `
         <tr>
-          <td class="num" style="white-space: nowrap;">
-            <div class="history-title-main">#${snapshots.length - idx} · ${escapeHtml(snap.scannedAt || "—")}</div>
+          <td class="num whitespace-nowrap">
+            <div class="history-title-main">#${filtered.length - idx} · ${escapeHtml(snap.scannedAt || "—")}</div>
             <div class="history-sub-meta">${fmtVN(adGroupCount)} dòng quảng cáo</div>
           </td>
           <td>
@@ -194,15 +206,12 @@ function renderScanSnapshotsTab(snapshots = []) {
             <div class="history-sub-meta">${escapeHtml(accLabel)}</div>
           </td>
           <td class="num">${escapeHtml(snap.dateRange || "—")}</td>
-          <td class="text-right num" style="white-space: nowrap;">
-            <div class="history-title-main" style="font-weight: 600;">${fmtVN(spend)}đ</div>
+          <td class="text-right num whitespace-nowrap">
+            <div class="history-title-main font-semibold">${fmtVN(spend)}đ</div>
             <div class="history-sub-meta">${fmtVN(messages)} tin nhắn · GMV ${fmtVN(gmv)}đ</div>
           </td>
           <td class="text-right">
-            <button type="button" class="btn-ghost btn-sm" data-history-action="restore-snapshot" data-snapshot-id="${escapeHtml(snap.id)}">
-              ${icon("refresh", 13)}
-              <span>Khôi phục dữ liệu</span>
-            </button>
+            <button type="button" class="btn-ghost btn-sm" data-history-action="restore-snapshot" data-snapshot-id="${escapeHtml(snap.id)}">Khôi phục</button>
           </td>
         </tr>
       `;
@@ -210,47 +219,40 @@ function renderScanSnapshotsTab(snapshots = []) {
     .join("");
 
   return `
-    <div class="flat-card shadowless history-panel-card">
-      <div class="history-panel-header">
-        <div>
-          <h2 class="subheading">Bản chụp dữ liệu quét (${snapshots.length})</h2>
-          <div class="muted-text">Khôi phục lại số liệu quảng cáo đã quét trước đó cho đúng dự án mà không cần quét lại Meta Ads.</div>
-        </div>
-      </div>
-      <div class="table-wrapper" style="border: none; border-radius: 0;">
-        <table class="seline-table">
-          <thead>
-            <tr>
-              <th>Thời điểm chụp</th>
-              <th>Dự án &amp; Tài khoản Ads</th>
-              <th>Kỳ dữ liệu</th>
-              <th class="text-right">Chi phí / Tin nhắn / GMV</th>
-              <th class="text-right">Thao tác</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${rowsHtml}
-          </tbody>
-        </table>
-      </div>
+    <div class="table-wrapper border-0 rounded-none">
+      <table class="seline-table">
+        <thead>
+          <tr>
+            <th>Thời điểm chụp</th>
+            <th>Dự án &amp; Tài khoản Ads</th>
+            <th>Kỳ dữ liệu</th>
+            <th class="text-right">Chi phí / Tin nhắn / GMV</th>
+            <th class="text-right">Thao tác</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rowsHtml}
+        </tbody>
+      </table>
     </div>
   `;
 }
 
-function renderSyncLogsTab(syncLogs = []) {
-  if (!syncLogs || syncLogs.length === 0) {
-    return `
-      <div class="empty-state-card">
-        <div class="caption-text">NHẬT KÝ ĐỒNG BỘ</div>
-        <h2 class="subheading" style="margin-top: 6px;">Chưa có nhật ký hoạt động</h2>
-        <p class="muted-text" style="max-width: 460px; margin: 8px auto 0;">
-          Các sự kiện quét số liệu thủ công, tự động, nhập tệp CSV hoặc lỗi kết nối sẽ được ghi nhận theo trình tự thời gian tại đây.
-        </p>
-      </div>
-    `;
+function renderSyncLogsTab(syncLogs = [], searchQuery = "") {
+  const filtered = (syncLogs || []).filter((log) =>
+    matchesHistoryQuery(searchQuery, [log?.message, log?.time, log?.type])
+  );
+
+  if (filtered.length === 0) {
+    return renderHistoryEmptyState({
+      title: searchQuery ? "Không tìm thấy nhật ký phù hợp" : "Chưa có nhật ký hoạt động",
+      description: searchQuery
+        ? "Thử thay đổi từ khóa tìm kiếm theo tên dự án hoặc nội dung thông báo."
+        : "Các sự kiện quét số liệu thủ công, tự động, nhập tệp CSV hoặc lỗi kết nối sẽ được ghi nhận theo trình tự thời gian tại đây."
+    });
   }
 
-  const itemsHtml = syncLogs
+  const itemsHtml = filtered
     .map((log) => {
       const meta = getSyncLogMeta(log?.type);
       const tagHtml = meta.tagClass
@@ -275,19 +277,23 @@ function renderSyncLogsTab(syncLogs = []) {
     })
     .join("");
 
-  return `
-    <div class="flat-card shadowless history-panel-card">
-      <div class="history-panel-header">
-        <div>
-          <h2 class="subheading">Nhật ký đồng bộ (${syncLogs.length})</h2>
-          <div class="muted-text">Theo dõi lịch sử quét dữ liệu, nhập tệp và cảnh báo phiên kết nối.</div>
-        </div>
-      </div>
-      <div class="history-log-list">
-        ${itemsHtml}
-      </div>
-    </div>
-  `;
+  return `<div class="history-log-list">${itemsHtml}</div>`;
+}
+
+export function renderHistoryTabContent({
+  activeTab = "reports",
+  printedReports = [],
+  scanSnapshots = [],
+  syncLogs = [],
+  searchQuery = ""
+} = {}) {
+  if (activeTab === "snapshots") {
+    return renderScanSnapshotsTab(scanSnapshots, searchQuery);
+  }
+  if (activeTab === "logs") {
+    return renderSyncLogsTab(syncLogs, searchQuery);
+  }
+  return renderPrintedReportsTab(printedReports, searchQuery);
 }
 
 export function renderHistoryView({
@@ -295,6 +301,7 @@ export function renderHistoryView({
   printedReports = [],
   scanSnapshots = [],
   syncLogs = [],
+  searchQuery = "",
   dbStats = null,
   isRefreshingStats = false,
   isResetting = false
@@ -320,14 +327,13 @@ export function renderHistoryView({
     `
   ).join("");
 
-  let activeContentHtml = "";
-  if (validTab === "snapshots") {
-    activeContentHtml = renderScanSnapshotsTab(scanSnapshots);
-  } else if (validTab === "logs") {
-    activeContentHtml = renderSyncLogsTab(syncLogs);
-  } else {
-    activeContentHtml = renderPrintedReportsTab(printedReports);
-  }
+  const activeContentHtml = renderHistoryTabContent({
+    activeTab: validTab,
+    printedReports,
+    scanSnapshots,
+    syncLogs,
+    searchQuery
+  });
 
   const rawSize = Number(dbStats?.sizeKB);
   const sizeText = Number.isFinite(rawSize)
@@ -337,31 +343,40 @@ export function renderHistoryView({
   const repCount = fmtVN(printedReports.length);
 
   return `
-    <div class="history-module">
-      <div class="section-header-row" style="margin-bottom: 4px;">
+    <div class="history-module flex flex-col gap-4">
+      <div class="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <div class="caption-text">LỊCH SỬ HOẠT ĐỘNG &amp; LƯU TRỮ</div>
-          <h1 class="page-title" style="margin-top: 4px;">Lịch sử &amp; Bản lưu</h1>
-          <p class="muted-text" style="margin-top: 6px;">
+          <h1 class="text-[18px] font-semibold text-stone-950 leading-tight">Lịch sử &amp; Bản lưu</h1>
+          <p class="text-[12px] text-stone-500 mt-1">
             Xem lại báo cáo PDF đã xuất, khôi phục bản chụp số liệu quét và kiểm tra nhật ký đồng bộ.
           </p>
         </div>
         <div>
-          <button type="button" class="btn-primary" data-history-action="go-reports">
-            ${icon("file-text", 15)}
-            <span>Đi tới Xuất PDF</span>
-          </button>
+          <button type="button" class="btn-ghost" data-history-action="go-reports">Đi tới Xuất PDF</button>
         </div>
       </div>
 
-      <div class="history-tabs-bar">
-        <div class="tab-pill-group" role="tablist" aria-label="Phân mục lịch sử">
-          ${tabsHtml}
+      <!-- Unified Single Card: 3 Tabs + Search Filter + Table/Log Content -->
+      <section class="flat-card shadowless p-0 overflow-hidden">
+        <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b border-stone-200 bg-white">
+          <div class="tab-pill-group" role="tablist" aria-label="Phân mục lịch sử">
+            ${tabsHtml}
+          </div>
+          <div class="w-full sm:w-[260px]">
+            <input
+              type="search"
+              id="history-search-input"
+              class="seline-input text-[13px]"
+              value="${escapeHtml(searchQuery)}"
+              placeholder="Lọc theo tên dự án, tiêu đề..."
+              aria-label="Lọc lịch sử theo tên dự án"
+            />
+          </div>
         </div>
-      </div>
 
-      <section aria-live="polite">
-        ${activeContentHtml}
+        <div id="history-tab-panel" aria-live="polite">
+          ${activeContentHtml}
+        </div>
       </section>
 
       <div class="history-storage-bar">
@@ -378,8 +393,7 @@ export function renderHistoryView({
             data-history-action="refresh-stats"
             ${isRefreshingStats ? "disabled" : ""}
           >
-            ${icon("refresh", 13)}
-            <span>${isRefreshingStats ? "Đang làm mới..." : "Làm mới"}</span>
+            ${isRefreshingStats ? "Đang làm mới..." : "Làm mới"}
           </button>
           <button
             type="button"
@@ -387,8 +401,7 @@ export function renderHistoryView({
             data-history-action="reset-data"
             ${isResetting ? "disabled" : ""}
           >
-            ${icon("trash", 13)}
-            <span>${isResetting ? "Đang đặt lại..." : "Đặt lại dữ liệu"}</span>
+            ${isResetting ? "Đang đặt lại..." : "Đặt lại dữ liệu"}
           </button>
         </div>
       </div>

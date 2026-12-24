@@ -1,51 +1,28 @@
 /* ==========================================================================
-   Report Studio Route Module (/reports) — Seline Editorial Styles & Print Rules
+   Report Studio Route Module (/reports) — 2-Pane Accordion Workbench & Print Rules
    ========================================================================== */
 
-.report-studio-module {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.studio-header-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.studio-editor-sidebar {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  min-width: 0;
-}
-
-.studio-card {
-  background-color: var(--color-pure-white);
-  border: 1px solid var(--color-stone-border);
-  border-radius: var(--radius-cards);
-  padding: 16px;
-  box-shadow: var(--shadow-subtle);
-}
-
-.studio-card-header {
+.studio-accordion-summary {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 12px;
-  flex-wrap: wrap;
+  padding: 12px 14px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
 }
 
-.studio-card-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 13.5px;
-  font-weight: 600;
-  color: var(--color-ink-black);
+.studio-accordion-summary::-webkit-details-marker {
+  display: none;
+}
+
+.studio-accordion[open] > .studio-accordion-summary {
+  border-bottom: 1px solid var(--color-stone-border);
+}
+
+.studio-accordion-body {
+  padding: 12px 14px;
 }
 
 .studio-project-row {
@@ -153,12 +130,12 @@
 }
 
 .studio-preset-btn:hover {
-  border-color: var(--color-cyan-edge);
-  background-color: #f0f9ff;
+  border-color: var(--color-stone-300);
+  background-color: var(--color-stone-canvas);
 }
 
 .studio-checklist-scroll {
-  max-height: 360px;
+  max-height: 320px;
   overflow-y: auto;
 }
 
@@ -204,7 +181,7 @@
 }
 
 .picker-item-sub {
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--color-warm-gray);
   margin-top: 1px;
 }
@@ -213,7 +190,7 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 10.5px;
+  font-size: 11px;
   margin-top: 2px;
 }
 
@@ -254,7 +231,7 @@
 }
 
 .picker-item-msgs {
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--color-warm-gray);
 }
 
@@ -289,22 +266,6 @@
   flex-shrink: 0;
 }
 
-.studio-action-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-/* Right Preview Column */
-.studio-preview-column {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
 .pdf-toolbar-controls {
   background-color: var(--color-pure-white);
   border: 1px solid var(--color-stone-border);
@@ -315,7 +276,6 @@
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
-  box-shadow: var(--shadow-subtle);
 }
 
 .pdf-toolbar-meta {
@@ -358,7 +318,6 @@
 /* Strict Print Isolation: print ONLY #pdf-printable-area */
 @media print {
   .no-print,
-  .section-header-row,
   .studio-editor-sidebar,
   .pdf-toolbar-controls,
   dialog,
@@ -369,6 +328,8 @@
   .studio-layout,
   .studio-preview-column {
     display: block !important;
+    height: auto !important;
+    overflow: visible !important;
   }
 
   .pdf-preview-shell {
@@ -376,5 +337,6 @@
     border: none !important;
     box-shadow: none !important;
     padding: 0 !important;
+    overflow: visible !important;
   }
 }

@@ -162,7 +162,7 @@ export function applyBaseChartTheme(option = {}, paletteKey = "seline") {
         textStyle: {
           fontFamily: CHART_FONT_FAMILY,
           color: "#78716c",
-          fontSize: 11.5,
+          fontSize: 12,
           ...(src.legend.textStyle || {})
         }
       };
@@ -183,7 +183,7 @@ export function applyBaseChartTheme(option = {}, paletteKey = "seline") {
         textStyle: {
           fontFamily: CHART_FONT_FAMILY,
           color: "#0c0a09",
-          fontSize: 12,
+          fontSize: 12.5,
           ...(src.tooltip.textStyle || {})
         }
       };
@@ -201,7 +201,7 @@ export function applyBaseChartTheme(option = {}, paletteKey = "seline") {
       textStyle: {
         fontFamily: CHART_FONT_FAMILY,
         color: "#0c0a09",
-        fontSize: 12
+        fontSize: 12.5
       }
     };
   }

@@ -1,5 +1,7 @@
 /**
  * Pure Seline HTML view builders and data model computation for /dashboard.
+ * Tailwind v4 Bento layout: 4–5 calm KPI cards, 12-col asymmetric 8/4 + 7/5 charts,
+ * priority project comparison table, and Top-5 collapsible operational insights.
  * Zero structural emojis; tabular-nums applied on all numerical readouts.
  */
 
@@ -220,9 +222,11 @@ export function renderDashboardEmptyView({ accountsCount = 0 } = {}) {
     <div class="dashboard-module">
       <section class="dashboard-empty-card">
         <div class="dashboard-empty-hero">
-          <div class="caption-text">KHỞI TẠO KHÔNG GIAN LÀM VIỆC</div>
-          <h1 class="page-title" style="margin-top: 8px;">Chào mừng đến với Seline Ads Monitor</h1>
-          <p class="muted-text" style="margin-top: 10px; font-size: 13.5px; line-height: 1.6;">
+          <div class="w-11 h-11 rounded-xl bg-stone-canvas border border-stone-border flex items-center justify-center mx-auto mb-4 text-warm-gray">
+            ${icon("dashboard", 20)}
+          </div>
+          <h1 class="page-title">Chào mừng đến với Seline Ads Monitor</h1>
+          <p class="muted-text mt-2.5 text-[13px] leading-relaxed">
             ${
               hasAccounts
                 ? `Bạn đã kết nối ${fmtVN(accountsCount)} tài khoản Meta Ads. Hãy tạo dự án đầu tiên để bắt đầu theo dõi chi phí, tin nhắn và xuất báo cáo PDF A4.`
@@ -231,40 +235,37 @@ export function renderDashboardEmptyView({ accountsCount = 0 } = {}) {
           </p>
 
           <div class="dashboard-empty-actions">
-            <button type="button" class="btn-outline-cyan" data-dash-action="add-account">
-              ${icon("plus", 15)}
-              <span>+ Thêm tài khoản Ads</span>
+            <button type="button" class="btn-primary" data-dash-action="add-account">
+              Thêm tài khoản Ads
             </button>
             <button type="button" class="btn-ghost" data-dash-action="add-project">
-              ${icon("folder", 15)}
-              <span>+ Tạo dự án mới</span>
+              Tạo dự án mới
             </button>
             <button type="button" class="btn-ghost" data-dash-action="open-guide">
-              ${icon("help", 15)}
-              <span>? Hướng dẫn</span>
+              Hướng dẫn
             </button>
           </div>
         </div>
 
         <div class="dashboard-empty-steps">
           <div class="guide-step-card">
-            <div style="display: flex; align-items: center; gap: 8px;">
+            <div class="flex items-center gap-2">
               <span class="step-number-badge">1</span>
-              <strong style="font-size: 13px; color: var(--color-ink-black);">Thêm tài khoản Ads</strong>
+              <strong class="text-[13px] text-ink-black">Thêm tài khoản Ads</strong>
             </div>
             <p class="muted-text">Nhập Cookie phiên trình duyệt hoặc Token EAAG để kết nối Read-Only tới Meta Ads Manager.</p>
           </div>
           <div class="guide-step-card">
-            <div style="display: flex; align-items: center; gap: 8px;">
+            <div class="flex items-center gap-2">
               <span class="step-number-badge">2</span>
-              <strong style="font-size: 13px; color: var(--color-ink-black);">Tạo dự án &amp; nối tài khoản</strong>
+              <strong class="text-[13px] text-ink-black">Tạo dự án &amp; nối tài khoản</strong>
             </div>
             <p class="muted-text">Gắn mỗi khách hàng thành một dự án riêng để theo dõi chi phí, CP/KQ và biểu đồ tiến độ.</p>
           </div>
           <div class="guide-step-card">
-            <div style="display: flex; align-items: center; gap: 8px;">
+            <div class="flex items-center gap-2">
               <span class="step-number-badge">3</span>
-              <strong style="font-size: 13px; color: var(--color-ink-black);">Quét số liệu &amp; Xuất PDF</strong>
+              <strong class="text-[13px] text-ink-black">Quét số liệu &amp; Xuất PDF</strong>
             </div>
             <p class="muted-text">Cập nhật số liệu 3 tầng tự động và xuất báo cáo A4 lẻ hoặc gói ZIP hàng loạt.</p>
           </div>
@@ -275,59 +276,51 @@ export function renderDashboardEmptyView({ accountsCount = 0 } = {}) {
 }
 
 function renderSystemKpiCardsHtml(totals, daysCount) {
+  const hasGmv = Number(totals.gmv) > 0;
   const cards = [
     {
       label: "Chi phí hệ thống",
       value: fmtCurrency(totals.spend),
-      footerLeft: `${fmtVN(totals.spendingProjectsCount)}/${fmtVN(totals.projectCount)} dự án có chi phí`,
-      footerRight: `${daysCount} ngày`
+      subline: `${fmtVN(totals.spendingProjectsCount)}/${fmtVN(totals.projectCount)} dự án có chi phí · ${daysCount} ngày`
     },
     {
       label: "Tin nhắn",
       value: fmtVN(totals.messages),
-      footerLeft: `${fmtVN(totals.activeAdSetCount)}/${fmtVN(totals.totalAdSetCount)} nhóm QC chạy`,
-      footerRight: totals.orders > 0 ? `${fmtVN(totals.orders)} đơn` : "Kết quả"
+      subline: `${fmtVN(totals.activeAdSetCount)}/${fmtVN(totals.totalAdSetCount)} nhóm QC chạy${totals.orders > 0 ? ` · ${fmtVN(totals.orders)} đơn` : ""}`
     },
     {
-      label: "CP/KQ TB",
+      label: "CP/KQ trung bình",
       value: totals.cpr > 0 ? fmtCurrency(totals.cpr) : "—",
-      footerLeft: "Chi phí / Tin nhắn",
-      footerRight: totals.messages > 0 ? "Toàn hệ thống" : "Chưa có KQ"
+      subline: totals.messages > 0 ? "Chi phí / Tin nhắn toàn hệ thống" : "Chưa phát sinh kết quả"
     },
     {
-      label: "GMV / ROAS",
-      value: fmtCurrency(totals.gmv),
-      footerLeft: `ROAS ${totals.roas}x`,
-      footerRight: `${fmtVN(totals.orders)} đơn hàng`
-    },
-    {
-      label: "Tương tác",
-      value: fmtVN(totals.engagement),
-      footerLeft: `CPC TB ${totals.avgCpc > 0 ? fmtCurrency(totals.avgCpc) : "—"}`,
-      footerRight: `CTR ${totals.avgCtr}%`
-    },
-    {
-      label: "Tiếp cận",
+      label: "Tiếp cận & CTR",
       value: fmtVN(totals.reach),
-      footerLeft: `Hiển thị ${fmtCompactVN(totals.impressions)}`,
-      footerRight: `CPM ${totals.avgCpm > 0 ? fmtCurrency(totals.avgCpm) : "—"}`
+      subline: `Hiển thị ${fmtCompactVN(totals.impressions)} · CTR ${totals.avgCtr}%`
     }
   ];
 
+  if (hasGmv) {
+    cards.push({
+      label: "GMV & ROAS",
+      value: fmtCurrency(totals.gmv),
+      subline: `ROAS ${totals.roas}x · ${fmtVN(totals.orders)} đơn hàng`
+    });
+  }
+
+  const gridColsCls = hasGmv
+    ? "grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4"
+    : "grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4";
+
   return `
-    <section class="kpi-grid" aria-label="Chỉ số tổng hợp toàn hệ thống">
+    <section class="${gridColsCls}" aria-label="Chỉ số tổng hợp toàn hệ thống">
       ${cards
         .map(
           (c) => `
         <article class="kpi-card">
-          <div class="kpi-header">
-            <span class="kpi-label">${escapeHtml(c.label)}</span>
-          </div>
-          <div class="kpi-value num">${escapeHtml(c.value)}</div>
-          <div class="kpi-footer">
-            <span>${escapeHtml(c.footerLeft)}</span>
-            <span class="num">${escapeHtml(c.footerRight)}</span>
-          </div>
+          <div class="kpi-label text-[12px] font-medium text-warm-gray">${escapeHtml(c.label)}</div>
+          <div class="kpi-value text-[24px] font-semibold tabular-nums text-ink-black">${escapeHtml(c.value)}</div>
+          <div class="kpi-subline text-[12px] text-warm-gray truncate" title="${escapeHtml(c.subline)}">${escapeHtml(c.subline)}</div>
         </article>
       `
         )
@@ -338,7 +331,7 @@ function renderSystemKpiCardsHtml(totals, daysCount) {
 
 function renderPacingRowsHtml(pacingRows) {
   if (!pacingRows || pacingRows.length === 0) {
-    return `<div class="muted-text" style="padding: 8px 0;">Chưa có dữ liệu dự án để tính tiến độ ngân sách.</div>`;
+    return `<div class="muted-text py-2">Chưa có dữ liệu dự án để tính tiến độ ngân sách.</div>`;
   }
 
   return pacingRows
@@ -367,7 +360,7 @@ function renderPacingRowsHtml(pacingRows) {
               : ""
           }
           <div class="pacing-row-sub">
-            <span class="status-tag ${pillCls}" style="padding: 1px 7px; font-size: 10.5px;">
+            <span class="status-tag ${pillCls} px-2 py-0.5 text-[11px]">
               <span class="status-dot ${fillCls}" aria-hidden="true"></span>
               <span>${escapeHtml(row.statusLabel)}</span>
             </span>
@@ -380,7 +373,7 @@ function renderPacingRowsHtml(pacingRows) {
 }
 
 function renderChartsGridHtml(model, uiState = {}) {
-  const { projectCombo, dailyTrend, healthAndPacing } = model.chartData;
+  const { dailyTrend, healthAndPacing } = model.chartData;
   const a2Metric = uiState.a2Metric === "cpr" ? "cpr" : "messages";
   const a2Limit = uiState.a2Limit === 0 ? 0 : 10;
   const showLimitToggle = model.slicedProjects.length > 10;
@@ -388,35 +381,23 @@ function renderChartsGridHtml(model, uiState = {}) {
   const isSingleDay = dailyTrend.mode === "single_day";
 
   return `
-    <section class="charts-grid-2x2" aria-label="Biểu đồ phân tích hệ thống">
-      <!-- A1: Spend Share Donut -->
-      <article class="chart-card">
-        <div class="chart-card-header">
+    <section class="grid grid-cols-1 xl:grid-cols-12 gap-4" aria-label="Biểu đồ phân tích hệ thống">
+      <!-- Row 1 (8/4): Project Comparison Combo + Spend Share Donut -->
+      <article class="flat-card shadowless xl:col-span-8 flex flex-col gap-3">
+        <div class="flex items-start justify-between gap-3 flex-wrap">
           <div>
-            <h2 class="chart-card-title">A1. Phân bổ Tỷ trọng Chi phí theo Dự án</h2>
-            <p class="chart-card-sub">Top 6 dự án chi tiêu cao nhất; nhấp lát cắt để mở chi tiết dự án</p>
-          </div>
-          <span class="status-tag num">${fmtVN(model.systemTotals.spendingProjectsCount)} dự án chi tiêu</span>
-        </div>
-        <div id="dash-chart-a1" class="dashboard-chart-canvas"></div>
-      </article>
-
-      <!-- A2: Project Comparison Combo -->
-      <article class="chart-card">
-        <div class="chart-card-header">
-          <div>
-            <h2 class="chart-card-title">A2. Tương quan Chi phí &amp; ${a2Metric === "cpr" ? "CP/KQ" : "Tin nhắn"} giữa các Dự án</h2>
-            <p class="chart-card-sub">Cột Chi phí (trái) kết hợp đường ${a2Metric === "cpr" ? "CP/KQ" : "Tin nhắn"} (phải)</p>
+            <h2 class="subheading">Tương quan Chi phí &amp; ${a2Metric === "cpr" ? "CP/KQ" : "Tin nhắn"} theo Dự án</h2>
+            <p class="muted-text mt-0.5">Cột Chi phí (trái) kết hợp đường ${a2Metric === "cpr" ? "CP/KQ" : "Tin nhắn"} (phải)</p>
           </div>
           <div class="chart-card-controls">
-            <div class="tab-pill-group" role="group" aria-label="Chỉ số đường A2">
+            <div class="tab-pill-group" role="group" aria-label="Chỉ số đường so sánh dự án">
               <button type="button" class="tab-pill sm ${a2Metric === "messages" ? "active" : ""}" data-dash-action="set-a2-metric" data-metric="messages">Tin nhắn</button>
               <button type="button" class="tab-pill sm ${a2Metric === "cpr" ? "active" : ""}" data-dash-action="set-a2-metric" data-metric="cpr">CP/KQ</button>
             </div>
             ${
               showLimitToggle
                 ? `
-              <div class="tab-pill-group" role="group" aria-label="Giới hạn số dự án A2">
+              <div class="tab-pill-group" role="group" aria-label="Giới hạn số dự án">
                 <button type="button" class="tab-pill sm ${a2Limit === 10 ? "active" : ""}" data-dash-action="set-a2-limit" data-limit="10">Top 10</button>
                 <button type="button" class="tab-pill sm ${a2Limit === 0 ? "active" : ""}" data-dash-action="set-a2-limit" data-limit="0">Tất cả</button>
               </div>
@@ -428,49 +409,59 @@ function renderChartsGridHtml(model, uiState = {}) {
         <div id="dash-chart-a2" class="dashboard-chart-canvas"></div>
       </article>
 
-      <!-- A3: System Daily Trend or Single-day Fallback -->
-      <article class="chart-card">
-        <div class="chart-card-header">
+      <article class="flat-card shadowless xl:col-span-4 flex flex-col gap-3">
+        <div class="flex items-start justify-between gap-3 flex-wrap">
           <div>
-            <h2 class="chart-card-title">A3. ${isSingleDay ? "Xếp hạng Chi tiêu &amp; Tin nhắn trong Ngày" : "Xu hướng Chi tiêu &amp; Tin nhắn Toàn hệ thống"}</h2>
-            <p class="chart-card-sub">${isSingleDay ? "Kỳ lọc 1 ngày — đối chiếu nhanh các dự án theo chi phí và tin nhắn" : "Cộng gộp số liệu theo ngày trên toàn bộ dự án trong kỳ"}</p>
+            <h2 class="subheading">Tỷ trọng Chi phí theo Dự án</h2>
+            <p class="muted-text mt-0.5">Top 6 dự án chi tiêu cao nhất; nhấp lát cắt để mở chi tiết</p>
           </div>
-          <span class="status-tag ${isSingleDay ? "cyan" : ""}">${isSingleDay ? "Chế độ 1 ngày" : "Theo ngày"}</span>
+          <span class="status-tag num">${fmtVN(model.systemTotals.spendingProjectsCount)} dự án</span>
+        </div>
+        <div id="dash-chart-a1" class="dashboard-chart-canvas"></div>
+      </article>
+
+      <!-- Row 2 (7/5): System Daily Trend + AdSet Health & Daily Budget Pacing -->
+      <article class="flat-card shadowless xl:col-span-7 flex flex-col gap-3">
+        <div class="flex items-start justify-between gap-3 flex-wrap">
+          <div>
+            <h2 class="subheading">${isSingleDay ? "Xếp hạng Chi tiêu &amp; Tin nhắn trong Ngày" : "Xu hướng Chi tiêu &amp; Tin nhắn Toàn hệ thống"}</h2>
+            <p class="muted-text mt-0.5">${isSingleDay ? "Kỳ lọc 1 ngày — đối chiếu nhanh các dự án theo chi phí và tin nhắn" : "Cộng gộp số liệu theo ngày trên toàn bộ dự án trong kỳ"}</p>
+          </div>
+          <span class="status-tag">${isSingleDay ? "Chế độ 1 ngày" : "Theo ngày"}</span>
         </div>
         <div id="dash-chart-a3" class="dashboard-chart-canvas"></div>
       </article>
 
-      <!-- A4: AdSet Health Stacked Bar + Daily Budget Pacing -->
-      <article class="chart-card">
-        <div class="chart-card-header">
+      <article class="flat-card shadowless xl:col-span-5 flex flex-col gap-3">
+        <div class="flex items-start justify-between gap-3 flex-wrap">
           <div>
-            <h2 class="chart-card-title">A4. Sức khỏe Nhóm QC &amp; Tiến độ Ngân sách Ngày</h2>
-            <p class="chart-card-sub">Phân loại 4 trạng thái nhóm quảng cáo &amp; nhịp chi tiêu TB/ngày (${model.daysCount} ngày)</p>
+            <h2 class="subheading">Sức khỏe Nhóm QC &amp; Ngân sách Ngày</h2>
+            <p class="muted-text mt-0.5">4 trạng thái nhóm quảng cáo &amp; nhịp chi tiêu TB/ngày (${model.daysCount} ngày)</p>
           </div>
           <span class="status-tag num">${fmtVN(hc.total)} nhóm QC</span>
         </div>
         <div id="dash-chart-a4-health" class="dashboard-health-canvas"></div>
         <div class="health-counts-strip">
           <div class="health-count-chip">
-            <span style="display:inline-flex;align-items:center;gap:5px;"><span class="status-dot ok"></span>Hiệu quả</span>
+            <span class="inline-flex items-center gap-1.5"><span class="status-dot ok"></span>Hiệu quả</span>
             <strong>${fmtVN(hc.effective)}</strong>
           </div>
           <div class="health-count-chip">
-            <span style="display:inline-flex;align-items:center;gap:5px;"><span class="status-dot cyan"></span>Chưa ra tin</span>
+            <span class="inline-flex items-center gap-1.5"><span class="status-dot cyan"></span>Chưa ra tin</span>
             <strong>${fmtVN(hc.noMessages)}</strong>
           </div>
           <div class="health-count-chip">
-            <span style="display:inline-flex;align-items:center;gap:5px;"><span class="status-dot err"></span>Lỗi TT/PP</span>
+            <span class="inline-flex items-center gap-1.5"><span class="status-dot err"></span>Lỗi TT/PP</span>
             <strong>${fmtVN(hc.issue)}</strong>
           </div>
           <div class="health-count-chip">
-            <span style="display:inline-flex;align-items:center;gap:5px;"><span class="status-dot"></span>Đang tắt</span>
+            <span class="inline-flex items-center gap-1.5"><span class="status-dot"></span>Đang tắt</span>
             <strong>${fmtVN(hc.paused)}</strong>
           </div>
         </div>
         <div class="pacing-section">
           <div class="pacing-section-head">
-            <span class="caption-text">TIẾN ĐỘ NGÂN SÁCH NGÀY THEO DỰ ÁN</span>
+            <span class="text-[12px] font-medium text-warm-gray">Tiến độ ngân sách ngày theo dự án</span>
             <span class="muted-text num">${fmtVN(healthAndPacing.pacingRows.length)} dự án</span>
           </div>
           <div class="pacing-list">
@@ -489,7 +480,7 @@ function renderProjectsComparisonTableHtml(projectRows, systemTotals) {
         r.accountStatus === "active" ? "ok" : r.accountStatus === "expired" ? "err" : "warn";
       const issueBadge =
         r.issueAdSets > 0
-          ? `<span class="status-tag err" style="padding: 1px 7px; font-size: 10.5px;">${fmtVN(r.issueAdSets)} lỗi PP</span>`
+          ? `<span class="status-tag err px-2 py-0.5 text-[11px]">${fmtVN(r.issueAdSets)} lỗi PP</span>`
           : "";
 
       return `
@@ -498,18 +489,18 @@ function renderProjectsComparisonTableHtml(projectRows, systemTotals) {
             <button type="button" class="dashboard-project-name-btn" data-dash-action="open-project" data-project-id="${escapeHtml(r.id)}">
               <span>${escapeHtml(r.name)}</span>
             </button>
-            <div class="muted-text" style="display: flex; align-items: center; gap: 6px; margin-top: 2px;">
+            <div class="muted-text flex items-center gap-1.5 mt-0.5">
               <span class="status-dot ${accDotCls}" aria-hidden="true"></span>
               <span>${escapeHtml(r.accountName)}</span>
             </div>
           </td>
           <td class="num">
-            <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+            <div class="flex items-center gap-1.5 flex-wrap">
               <span>${fmtVN(r.activeAdSets)}/${fmtVN(r.totalAdSets)}</span>
               ${issueBadge}
             </div>
           </td>
-          <td class="text-right num" style="font-weight: 600;">${fmtCurrency(r.spend)}</td>
+          <td class="text-right num font-semibold">${fmtCurrency(r.spend)}</td>
           <td class="text-right num">${fmtVN(r.messages)}</td>
           <td class="text-right num">${r.cpr > 0 ? fmtCurrency(r.cpr) : "—"}</td>
           <td class="text-right num">
@@ -519,14 +510,12 @@ function renderProjectsComparisonTableHtml(projectRows, systemTotals) {
           <td class="text-right num">${fmtVN(r.engagement)}</td>
           <td class="text-right num">${fmtVN(r.reach)}</td>
           <td class="text-right">
-            <div style="display: inline-flex; gap: 6px; flex-wrap: nowrap;">
+            <div class="inline-flex items-center gap-1.5 flex-nowrap">
               <button type="button" class="btn-ghost btn-sm" data-dash-action="open-project" data-project-id="${escapeHtml(r.id)}">
-                ${icon("eye", 13)}
-                <span>Chi tiết</span>
+                Chi tiết
               </button>
-              <button type="button" class="btn-outline-cyan btn-sm" data-dash-action="open-reports" data-project-id="${escapeHtml(r.id)}">
-                ${icon("file-text", 13)}
-                <span>PDF</span>
+              <button type="button" class="btn-ghost btn-sm" data-dash-action="open-reports" data-project-id="${escapeHtml(r.id)}">
+                Xuất PDF
               </button>
             </div>
           </td>
@@ -539,10 +528,9 @@ function renderProjectsComparisonTableHtml(projectRows, systemTotals) {
     <section class="flat-card shadowless" aria-label="Bảng so sánh các dự án">
       <div class="dashboard-table-header">
         <div>
-          <div class="caption-text">XẾP HẠNG &amp; ĐỐI CHIẾU HIỆU QUẢ</div>
-          <h2 class="subheading" style="margin-top: 3px;">Bảng So sánh Dự án (${fmtVN(projectRows.length)})</h2>
+          <h2 class="subheading">Bảng So sánh Dự án (${fmtVN(projectRows.length)})</h2>
+          <p class="muted-text mt-0.5">Nhấp vào một dự án để đi sâu vào biểu đồ &amp; từng nhóm quảng cáo</p>
         </div>
-        <span class="muted-text">Nhấp vào một dự án để đi sâu vào biểu đồ &amp; từng nhóm quảng cáo</span>
       </div>
 
       <div class="table-wrapper rounded-all">
@@ -582,16 +570,21 @@ function renderProjectsComparisonTableHtml(projectRows, systemTotals) {
   `;
 }
 
-function renderOperationalInsightsHtml(operational) {
-  const highlights = (operational?.highlights || []).slice(0, 8);
-  const alerts = (operational?.alerts || []).slice(0, 8);
+function renderOperationalInsightsHtml(operational, uiState = {}) {
+  const allHighlights = operational?.highlights || [];
+  const allAlerts = operational?.alerts || [];
+  const showAllHighlights = Boolean(uiState.showAllHighlights);
+  const showAllAlerts = Boolean(uiState.showAllAlerts);
+
+  const visibleHighlights = showAllHighlights ? allHighlights : allHighlights.slice(0, 5);
+  const visibleAlerts = showAllAlerts ? allAlerts : allAlerts.slice(0, 5);
 
   const highlightsHtml =
-    highlights.length > 0
-      ? highlights
+    visibleHighlights.length > 0
+      ? visibleHighlights
           .map(
             (item) => `
-          <div class="insight-row">
+          <div class="insight-row" data-dash-highlight-row="1">
             <div class="insight-row-main">
               <div class="insight-row-title">
                 <span class="status-dot ok" aria-hidden="true"></span>
@@ -611,14 +604,25 @@ function renderOperationalInsightsHtml(operational) {
           .join("")
       : `<div class="insight-empty">Chưa ghi nhận nhóm quảng cáo nổi bật trong bộ lọc hiện tại.</div>`;
 
+  const highlightsToggleHtml =
+    allHighlights.length > 5
+      ? `
+        <div class="mt-2.5 flex justify-center">
+          <button type="button" class="btn-ghost btn-sm" data-dash-action="toggle-highlights-limit">
+            ${showAllHighlights ? "Thu gọn" : `Xem tất cả ${fmtVN(allHighlights.length)} điểm sáng`}
+          </button>
+        </div>
+      `
+      : "";
+
   const alertsHtml =
-    alerts.length > 0
-      ? alerts
+    visibleAlerts.length > 0
+      ? visibleAlerts
           .map((item) => {
             const dotCls = item.severity === "high" ? "err" : item.severity === "medium" ? "warn" : "";
             const pillCls = item.severity === "high" ? "err" : item.severity === "medium" ? "warn" : "paused";
             return `
-              <div class="insight-row">
+              <div class="insight-row" data-dash-alert-row="1">
                 <div class="insight-row-main">
                   <div class="insight-row-title">
                     <span class="status-dot ${dotCls}" aria-hidden="true"></span>
@@ -638,38 +642,45 @@ function renderOperationalInsightsHtml(operational) {
           .join("")
       : `<div class="insight-empty">Không phát hiện cảnh báo thanh toán, CP/KQ cao hoặc lỗi phân phối.</div>`;
 
+  const alertsToggleHtml =
+    allAlerts.length > 5
+      ? `
+        <div class="mt-2.5 flex justify-center">
+          <button type="button" class="btn-ghost btn-sm" data-dash-action="toggle-alerts-limit">
+            ${showAllAlerts ? "Thu gọn" : `Xem tất cả ${fmtVN(allAlerts.length)} cảnh báo`}
+          </button>
+        </div>
+      `
+      : "";
+
   return `
-    <section class="two-col-grid" aria-label="Điểm sáng và Cảnh báo vận hành">
+    <section class="grid grid-cols-1 lg:grid-cols-2 gap-4" aria-label="Điểm sáng và Cảnh báo vận hành">
       <article class="flat-card shadowless">
         <div class="insight-card-header">
-          <div class="insight-title-group">
-            ${icon("trending-up", 16)}
-            <div>
-              <h2 class="subheading">Điểm sáng Vận hành</h2>
-              <p class="muted-text">Nhóm quảng cáo mang lại tin nhắn, ROAS hoặc tương tác tốt</p>
-            </div>
+          <div>
+            <h2 class="subheading">Điểm sáng Vận hành</h2>
+            <p class="muted-text mt-0.5">Nhóm quảng cáo mang lại tin nhắn, ROAS hoặc tương tác tốt</p>
           </div>
-          <span class="status-tag ok num">${fmtVN(operational?.highlights?.length || 0)} nhóm</span>
+          <span class="status-tag ok num">${fmtVN(allHighlights.length)} nhóm</span>
         </div>
         <div class="insight-list">
           ${highlightsHtml}
         </div>
+        ${highlightsToggleHtml}
       </article>
 
       <article class="flat-card shadowless">
         <div class="insight-card-header">
-          <div class="insight-title-group">
-            ${icon("alert", 16)}
-            <div>
-              <h2 class="subheading">Cảnh báo Vận hành</h2>
-              <p class="muted-text">Nhóm lỗi thanh toán, CP/KQ vượt ngưỡng hoặc tiêu tiền chưa ra kết quả</p>
-            </div>
+          <div>
+            <h2 class="subheading">Cảnh báo Vận hành</h2>
+            <p class="muted-text mt-0.5">Nhóm lỗi thanh toán, CP/KQ vượt ngưỡng hoặc tiêu tiền chưa ra kết quả</p>
           </div>
-          <span class="status-tag ${(operational?.alerts?.length || 0) > 0 ? "err" : "ok"} num">${fmtVN(operational?.alerts?.length || 0)} cảnh báo</span>
+          <span class="status-tag ${allAlerts.length > 0 ? "err" : "ok"} num">${fmtVN(allAlerts.length)} cảnh báo</span>
         </div>
         <div class="insight-list">
           ${alertsHtml}
         </div>
+        ${alertsToggleHtml}
       </article>
     </section>
   `;
@@ -677,17 +688,37 @@ function renderOperationalInsightsHtml(operational) {
 
 /**
  * Pure dashboard HTML builder: renders calm Empty Onboarding State when projects.length === 0,
- * or full Seline Executive Dashboard (KPI strip, A1-A4 charts grid, comparison table, operational insights).
+ * or full Seline Executive Dashboard (4-5 KPI cards, 12-col asymmetric Bento charts,
+ * priority comparison table, and Top-5 collapsible operational insights).
+ * Supports both ({ state, filter, uiState, model }) and (model, filter, uiState).
  */
-export function renderDashboardView({ state = {}, filter = {}, uiState = {}, model = null } = {}) {
+export function renderDashboardView(arg1 = {}, arg2, arg3) {
+  let state = {};
+  let filter = {};
+  let uiState = {};
+  let model = null;
+
+  if (arg1 && (arg1.systemTotals || arg1.slicedProjects || arg1.chartData)) {
+    model = arg1;
+    filter = arg2 || {};
+    uiState = arg3 || {};
+    state = { projects: model.slicedProjects || [], accounts: model.accounts || [] };
+  } else {
+    ({ state = {}, filter = {}, uiState = {}, model = null } = arg1 || {});
+  }
+
   const projects = Array.isArray(state.projects) ? state.projects : [];
   const accounts = Array.isArray(state.accounts) ? state.accounts : [];
 
-  if (projects.length === 0) {
+  if (!model && projects.length === 0) {
     return renderDashboardEmptyView({ accountsCount: accounts.length });
   }
 
   const computed = model || computeDashboardModel(state, filter, uiState);
+  if (computed.slicedProjects && computed.slicedProjects.length === 0) {
+    return renderDashboardEmptyView({ accountsCount: accounts.length });
+  }
+
   const { onlyActive, systemTotals, projectRows, operational, daysCount } = computed;
   const windowLabel = formatDateTimeRangeLabel(
     filter.startDate || "",
@@ -698,26 +729,8 @@ export function renderDashboardView({ state = {}, filter = {}, uiState = {}, mod
 
   return `
     <div class="dashboard-module">
-      <div class="dashboard-header-row">
-        <div>
-          <div class="caption-text">TỔNG QUAN ĐIỀU HÀNH ĐA DỰ ÁN</div>
-          <h1 class="page-title" style="margin-top: 4px;">Bảng điều khiển Hệ thống</h1>
-        </div>
-        <div class="dashboard-quick-actions">
-          <button type="button" class="btn-outline-cyan btn-sm" data-dash-action="open-report-picker">
-            ${icon("file-text", 14)}
-            <span>Chọn dự án báo cáo</span>
-          </button>
-          <button type="button" class="btn-ghost btn-sm" data-dash-action="open-create-batch">
-            ${icon("package", 14)}
-            <span>Báo cáo hàng loạt</span>
-          </button>
-        </div>
-      </div>
-
-      <div class="dashboard-scope-bar">
-        <div class="dashboard-scope-left">
-          <span class="caption-text">PHẠM VI LỌC:</span>
+      <div class="dashboard-toolbar-row">
+        <div class="flex items-center gap-3 flex-wrap">
           <div class="tab-pill-group" role="group" aria-label="Bộ lọc trạng thái nhóm quảng cáo">
             <button type="button" class="tab-pill sm ${onlyActive ? "active" : ""}" data-dash-action="set-activity" data-activity="active_only">
               Chỉ nhóm đang hoạt động
@@ -726,18 +739,23 @@ export function renderDashboardView({ state = {}, filter = {}, uiState = {}, mod
               Tất cả nhóm QC
             </button>
           </div>
+          <span class="muted-text num">${fmtVN(systemTotals.projectCount)} dự án · ${fmtVN(systemTotals.accountCount)} TK Ads · Kỳ: ${escapeHtml(windowLabel)}</span>
         </div>
-        <div class="dashboard-scope-meta">
-          <span>${fmtVN(systemTotals.projectCount)} dự án · ${fmtVN(systemTotals.accountCount)} TK Ads</span>
-          <span>·</span>
-          <span>Kỳ: ${escapeHtml(windowLabel)}</span>
+
+        <div class="dashboard-quick-actions">
+          <button type="button" class="btn-ghost btn-sm" data-dash-action="open-report-picker">
+            Chọn dự án báo cáo
+          </button>
+          <button type="button" class="btn-ghost btn-sm" data-dash-action="open-create-batch">
+            Báo cáo hàng loạt
+          </button>
         </div>
       </div>
 
       ${renderSystemKpiCardsHtml(systemTotals, daysCount)}
       ${renderChartsGridHtml(computed, uiState)}
       ${renderProjectsComparisonTableHtml(projectRows, systemTotals)}
-      ${renderOperationalInsightsHtml(operational)}
+      ${renderOperationalInsightsHtml(operational, uiState)}
     </div>
   `;
 }

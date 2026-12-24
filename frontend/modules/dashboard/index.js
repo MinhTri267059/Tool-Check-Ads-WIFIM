@@ -1,5 +1,6 @@
 /**
- * Route Module: /dashboard — System-wide Multi-Project Executive Overview (KPI strip, A1-A4 ECharts, Comparison Table, Operational Insights).
+ * Route Module: /dashboard — System-wide Multi-Project Executive Overview
+ * (4-5 KPI cards, 12-col asymmetric Bento ECharts, Priority Comparison Table, Top-5 Collapsible Insights).
  */
 
 import {
@@ -28,7 +29,9 @@ const chartHandles = {
 
 const uiState = {
   a2Metric: "messages",
-  a2Limit: 10
+  a2Limit: 10,
+  showAllAlerts: false,
+  showAllHighlights: false
 };
 
 let lastRenderKey = "";
@@ -107,7 +110,9 @@ function buildRenderKey(state, filter) {
     accCount,
     filter,
     a2Metric: uiState.a2Metric,
-    a2Limit: uiState.a2Limit
+    a2Limit: uiState.a2Limit,
+    showAllAlerts: uiState.showAllAlerts,
+    showAllHighlights: uiState.showAllHighlights
   });
 }
 
@@ -213,6 +218,16 @@ export default {
               uiState.a2Limit = nextLimit;
               render(true);
             }
+            return;
+          }
+          case "toggle-alerts-limit": {
+            uiState.showAllAlerts = !uiState.showAllAlerts;
+            render(true);
+            return;
+          }
+          case "toggle-highlights-limit": {
+            uiState.showAllHighlights = !uiState.showAllHighlights;
+            render(true);
             return;
           }
           default:

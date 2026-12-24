@@ -1,11 +1,11 @@
 /* ==========================================================================
-   Dashboard Module (/dashboard) — Seline Editorial Analytics Styles
+   Dashboard Module (/dashboard) — Tailwind v4 Bento & Calm Analytics Styles
    ========================================================================== */
 
 .dashboard-module {
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-20);
+  gap: 16px;
 }
 
 /* Empty Onboarding State */
@@ -47,12 +47,12 @@
   }
 }
 
-/* Top Scope & Quick Action Strip */
-.dashboard-header-row {
+/* Top Toolbar Row (Scope Pills + Quick Actions) */
+.dashboard-toolbar-row {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
   flex-wrap: wrap;
 }
 
@@ -61,40 +61,6 @@
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-}
-
-.dashboard-scope-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  padding: 10px 14px;
-  background-color: var(--color-pure-white);
-  border: 1px solid var(--color-stone-border);
-  border-radius: var(--radius-cards);
-}
-
-.dashboard-scope-left {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.dashboard-scope-meta {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  color: var(--color-warm-gray);
-  font-variant-numeric: tabular-nums;
-}
-
-/* Override grid bottom margins since .dashboard-module manages gap */
-.dashboard-module .kpi-grid,
-.dashboard-module .charts-grid-2x2 {
-  margin-bottom: 0;
 }
 
 /* Chart Card Header Controls */
@@ -299,12 +265,6 @@
   justify-content: space-between;
   gap: 10px;
   margin-bottom: 12px;
-}
-
-.insight-title-group {
-  display: flex;
-  align-items: center;
-  gap: 8px;
 }
 
 .insight-empty {

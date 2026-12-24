@@ -357,7 +357,9 @@ export function classifyOperationalItems(rolledAdSets) {
     }
 
     if (spend === 0) {
-      alertReasons.push(`0đ chi tiêu (${ag.delivery || "Đang tắt"})`);
+      alertReasons.push(
+        hasIssue ? "0đ chi tiêu" : `0đ chi tiêu (${ag.delivery || "Đang tắt"})`
+      );
       tags.push("zero_spend");
       if (!hasIssue) severity = "low";
     } else if (messages > 0 && cpr > avgCpr * 1.35) {
@@ -583,7 +585,7 @@ export function buildPickerChecklistHtml(adGroups, opts = {}) {
           <div class="picker-item-left">
             <input type="checkbox" data-picker-action="toggle-item" data-picker-key="${escapeHtml(g.id)}" ${isChecked ? "checked" : ""}${buildActionAttr(onToggleItem, arg, true)} />
             <div class="picker-item-meta">
-              <div class="picker-item-title">${icon("file-text", 13)} <span>${escapeHtml(label)}</span></div>
+              <div class="picker-item-title"><span>${escapeHtml(label)}</span></div>
               ${subMeta ? `<div class="picker-item-sub">${escapeHtml(subMeta)}</div>` : ""}
               <div class="picker-item-status status-${dotCls}">
                 <span class="status-dot status-dot-${dotCls}"></span>
@@ -634,7 +636,7 @@ export function buildPickerChecklistHtml(adGroups, opts = {}) {
                     <div class="picker-item-left">
                       <input type="checkbox" data-picker-action="toggle-item" data-picker-key="${escapeHtml(g.id)}" ${isChecked ? "checked" : ""}${buildActionAttr(onToggleItem, arg, true)} />
                       <div class="picker-item-meta">
-                        <div class="picker-item-title">${icon("folder", 13)} <span>${escapeHtml(asNode.adsetName)}</span></div>
+                        <div class="picker-item-title"><span>${escapeHtml(asNode.adsetName)}</span></div>
                         <div class="picker-item-status status-${dotCls}">
                           <span class="status-dot status-dot-${dotCls}"></span>
                           <span>${escapeHtml(g.delivery || (isAct ? "Đang hoạt động" : "Đang tắt"))}${hiddenByAct ? " (đang ẩn vì bật lọc QC hoạt động)" : ""}</span>
@@ -669,7 +671,7 @@ export function buildPickerChecklistHtml(adGroups, opts = {}) {
                             <div class="picker-item-left">
                               <input type="checkbox" data-picker-action="toggle-item" data-picker-key="${escapeHtml(g.id)}" ${isChecked ? "checked" : ""}${buildActionAttr(onToggleItem, arg, true)} />
                               <div class="picker-item-meta">
-                                <div class="picker-item-title">${icon("file-text", 12)} <span>${escapeHtml(getAdItemDisplayName(g))}</span></div>
+                                <div class="picker-item-title"><span>${escapeHtml(getAdItemDisplayName(g))}</span></div>
                                 <div class="picker-item-status status-${dotCls}">
                                   <span class="status-dot status-dot-${dotCls}"></span>
                                   <span>${escapeHtml(g.delivery || (isAct ? "Đang hoạt động" : "Đang tắt"))}${hiddenByAct ? " (đang ẩn)" : ""}</span>
@@ -693,7 +695,7 @@ export function buildPickerChecklistHtml(adGroups, opts = {}) {
                     <label class="tree-camp-left">
                       <input type="checkbox" data-picker-action="toggle-adset" data-picker-key="${escapeHtml(asNode.adsetKey)}" ${asNode.allChecked ? "checked" : ""} ${asNode.partiallyChecked ? 'data-indeterminate="1"' : ""}${buildActionAttr(onToggleAdSetGroup, asArg, true)} />
                       <div class="picker-item-meta">
-                        <div class="picker-item-title picker-item-title-strong">${icon("folder", 13)} <span>${escapeHtml(asNode.adsetName)}</span></div>
+                        <div class="picker-item-title picker-item-title-strong"><span>${escapeHtml(asNode.adsetName)}</span></div>
                         <div class="picker-item-sub num">
                           ${asNode.checkedCount}/${asNode.totalCount} quảng cáo · ${fmtVN(asNode.totalSpend)}đ · ${fmtVN(asNode.totalMessages)} mess
                         </div>
@@ -717,7 +719,7 @@ export function buildPickerChecklistHtml(adGroups, opts = {}) {
           <label class="tree-camp-left">
             <input type="checkbox" data-picker-action="toggle-camp" data-picker-key="${escapeHtml(cNode.campaignKey)}" ${cNode.allChecked ? "checked" : ""} ${cNode.partiallyChecked ? 'data-indeterminate="1"' : ""}${buildActionAttr(onToggleCampGroup, campArg, true)} />
             <div class="picker-item-meta">
-              <div class="picker-item-title picker-item-title-strong">${icon("layers", 13)} <span>${escapeHtml(cNode.campaignName)}</span></div>
+              <div class="picker-item-title picker-item-title-strong"><span>${escapeHtml(cNode.campaignName)}</span></div>
               <div class="picker-item-sub num">
                 Chọn ${cNode.checkedCount}/${cNode.totalCount} mục · ${fmtVN(cNode.totalSpend)}đ · ${fmtVN(cNode.totalMessages)} mess
               </div>

@@ -1,12 +1,12 @@
 /**
- * Route Module: /projects/:id — Single Project Deep Diagnostic View, 6 KPIs, B1-B4 Charts,
- * 3-Tier AdSet/Ad Table (CSV Import, Manual Add, 14 Customizable Columns), Campaign Rollup & Sync Logs.
+ * Route Module: /projects/:id — Single Project Deep Diagnostic View, 4-5 Calm KPIs,
+ * 12-col Bento Charts, 3-Tier AdSet/Ad Table (CSV Import, Manual Add, 7/14 Column Dropdown),
+ * and Unified Tabbed Campaign Rollup / Sync Logs Card.
  */
 
 import {
   openAddAdGroupModal,
   openAddDailyModal,
-  openAddProjectModal,
   openLinkProjectModal,
   showToast
 } from "../../core/modals.js";
@@ -24,9 +24,11 @@ import {
   buildProjectPeriodDeltaOption
 } from "../../shared/charts/project-charts.js";
 import {
+  COL_DEFINITIONS,
   computeProjectComparisonSummary,
   DEFAULT_VISIBLE_COLS,
   renderAdGroupsTableParts,
+  renderBottomTabbedCardHtml,
   renderProjectDetailView
 } from "./view.js";
 
@@ -37,6 +39,8 @@ let filterChangeHandler = null;
 let clickHandler = null;
 let changeHandler = null;
 let inputHandler = null;
+let documentClickHandler = null;
+let keydownHandler = null;
 let searchDebounceTimer = null;
 
 let chartInstances = {
@@ -56,6 +60,8 @@ const viewState = {
   statusFilter: "all",
   visibleCols: { ...DEFAULT_VISIBLE_COLS },
   expandedAdSets: new Set(),
+  colMenuOpen: false,
+  bottomTab: "campaigns",
   b1Metric: "messages",
   b2Level: "adset"
 };
@@ -172,6 +178,8 @@ function renderFull() {
     statusFilter: viewState.statusFilter,
     visibleCols: viewState.visibleCols,
     expandedAdSets: viewState.expandedAdSets,
+    colMenuOpen: viewState.colMenuOpen,
+    bottomTab: viewState.bottomTab,
     b1Mode: chartConfigs.b1.mode,
     b1Metric: viewState.b1Metric,
     b2Level: viewState.b2Level,
@@ -181,6 +189,30 @@ function renderFull() {
 
   mountAllCharts(chartConfigs);
   return true;
+}
+
+function syncColMenuUi() {
+  if (!mountedEl) return;
+  const menuEl = mountedEl.querySelector("#pd-col-menu");
+  const btnEl = mountedEl.querySelector("#pd-col-menu-btn");
+  const enabledCount = COL_DEFINITIONS.reduce(
+    (cnt, c) => cnt + (viewState.visibleCols[c.key] ? 1 : 0),
+    0
+  );
+
+  if (menuEl) {
+    menuEl.hidden = !viewState.colMenuOpen;
+  }
+  if (btnEl) {
+    btnEl.setAttribute("aria-expanded", viewState.colMenuOpen ? "true" : "false");
+    btnEl.textContent = `Cột hiển thị (${enabledCount}/${COL_DEFINITIONS.length})`;
+  }
+  mountedEl.querySelectorAll("[data-pd-col]").forEach((cb) => {
+    const key = cb.getAttribute("data-pd-col");
+    if (key && key in viewState.visibleCols) {
+      cb.checked = Boolean(viewState.visibleCols[key]);
+    }
+  });
 }
 
 function updateTableOnly() {
@@ -213,6 +245,21 @@ function updateTableOnly() {
   }
 }
 
+function updateBottomCardOnly() {
+  if (!mountedEl) return;
+  const ctxData = getActiveProjectAndContext();
+  if (!ctxData) return;
+
+  const cardEl = mountedEl.querySelector("#pd-bottom-card");
+  if (!cardEl) return;
+  cardEl.outerHTML = renderBottomTabbedCardHtml({
+    project: ctxData.project,
+    syncLogs: ctxData.state.syncLogs || [],
+    activityFilter: viewState.activityFilter,
+    bottomTab: viewState.bottomTab
+  });
+}
+
 function updateB1ChartOnly() {
   if (!mountedEl) return;
   const ctxData = getActiveProjectAndContext();
@@ -224,11 +271,9 @@ function updateB1ChartOnly() {
     palette: "seline"
   });
 
-  const label =
-    viewState.b1Metric === "cpr" ? "CP/KQ" : viewState.b1Metric === "cpc" ? "CPC" : "Tin nhắn";
   const titleEl = mountedEl.querySelector("#pd-b1-title");
   if (titleEl && b1.mode !== "single_day_compare") {
-    titleEl.textContent = `B1 · Diễn biến Ngày: Chi phí vs ${label}`;
+    titleEl.textContent = "Diễn biến Chi phí & Hiệu quả";
   }
 
   mountedEl.querySelectorAll("[data-pd-b1-metric]").forEach((btn) => {
@@ -432,9 +477,6 @@ function wireEvents(outletEl) {
       case "add-daily":
         openAddDailyModal(projId);
         break;
-      case "add-project":
-        openAddProjectModal();
-        break;
       case "set-activity": {
         const nextAct = actionEl.getAttribute("data-activity") === "all" ? "all" : "active_only";
         if (nextAct !== viewState.activityFilter) {
@@ -447,6 +489,28 @@ function wireEvents(outletEl) {
               ? "Đang lọc: Chỉ hiển thị nhóm QC đang hoạt động / có chi tiêu."
               : "Đang hiển thị: Full list toàn bộ nhóm quảng cáo."
           );
+        }
+        break;
+      }
+      case "toggle-col-menu":
+        viewState.colMenuOpen = !viewState.colMenuOpen;
+        syncColMenuUi();
+        break;
+      case "cols-default":
+        viewState.visibleCols = { ...DEFAULT_VISIBLE_COLS };
+        syncColMenuUi();
+        updateTableOnly();
+        break;
+      case "cols-all":
+        viewState.visibleCols = Object.fromEntries(COL_DEFINITIONS.map((c) => [c.key, true]));
+        syncColMenuUi();
+        updateTableOnly();
+        break;
+      case "set-bottom-tab": {
+        const nextTab = actionEl.getAttribute("data-tab") === "logs" ? "logs" : "campaigns";
+        if (nextTab !== viewState.bottomTab) {
+          viewState.bottomTab = nextTab;
+          updateBottomCardOnly();
         }
         break;
       }
@@ -471,15 +535,6 @@ function wireEvents(outletEl) {
     const target = e.target;
     if (!target) return;
 
-    if (target.id === "pd-project-switcher") {
-      const nextId = target.value;
-      if (nextId && nextId !== routeCtx?.params?.id) {
-        store.setCurrentProjectId(nextId);
-        routeCtx?.navigate?.(`/projects/${encodeURIComponent(nextId)}`);
-      }
-      return;
-    }
-
     if (target.id === "pd-csv-file-input") {
       const file = target.files?.[0];
       if (file) handleImportCsvFile(file);
@@ -496,6 +551,7 @@ function wireEvents(outletEl) {
     const colKey = target.getAttribute("data-pd-col");
     if (colKey && colKey in viewState.visibleCols) {
       viewState.visibleCols[colKey] = Boolean(target.checked);
+      syncColMenuUi();
       updateTableOnly();
       return;
     }
@@ -523,6 +579,24 @@ function wireEvents(outletEl) {
   outletEl.addEventListener("click", clickHandler);
   outletEl.addEventListener("change", changeHandler);
   outletEl.addEventListener("input", inputHandler);
+
+  if (typeof document !== "undefined") {
+    documentClickHandler = (e) => {
+      if (!viewState.colMenuOpen) return;
+      if (!e.target.closest?.(".pd-col-menu-wrap")) {
+        viewState.colMenuOpen = false;
+        syncColMenuUi();
+      }
+    };
+    keydownHandler = (e) => {
+      if (e.key === "Escape" && viewState.colMenuOpen) {
+        viewState.colMenuOpen = false;
+        syncColMenuUi();
+      }
+    };
+    document.addEventListener("click", documentClickHandler);
+    document.addEventListener("keydown", keydownHandler);
+  }
 }
 
 export default {
@@ -553,6 +627,7 @@ export default {
     viewState.statusFilter = "all";
     viewState.searchQuery = "";
     viewState.expandedAdSets = new Set();
+    viewState.colMenuOpen = false;
 
     const rendered = renderFull();
     if (!rendered) return;
@@ -594,6 +669,17 @@ export default {
       filterChangeHandler = null;
     }
 
+    if (typeof document !== "undefined") {
+      if (documentClickHandler) {
+        document.removeEventListener("click", documentClickHandler);
+        documentClickHandler = null;
+      }
+      if (keydownHandler) {
+        document.removeEventListener("keydown", keydownHandler);
+        keydownHandler = null;
+      }
+    }
+
     if (mountedEl) {
       if (clickHandler) mountedEl.removeEventListener("click", clickHandler);
       if (changeHandler) mountedEl.removeEventListener("change", changeHandler);
@@ -607,5 +693,6 @@ export default {
     inputHandler = null;
     lastStateRef = null;
     lastFilterKey = "";
+    viewState.colMenuOpen = false;
   }
 };

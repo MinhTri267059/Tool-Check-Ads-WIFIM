@@ -48,6 +48,7 @@ const uiState = {
   itemFilter: "all",
   exportOptions: { ...DEFAULT_BATCH_EXPORT_OPTIONS },
   expandedCampPanels: new Set(),
+  expandedApprovedItems: new Set(),
   pickerModeMap: new Map(),
   campSearchMap: new Map(),
   expandedCampGroupsMap: new Map(),
@@ -153,6 +154,7 @@ function render() {
 function selectBatchJob(batchId) {
   uiState.activeBatchId = batchId;
   uiState.itemFilter = "all";
+  uiState.expandedApprovedItems.clear();
   if (typeof window !== "undefined" && window.history && window.location.pathname === "/batch") {
     const url = batchId ? `/batch?batchId=${encodeURIComponent(batchId)}` : "/batch";
     window.history.replaceState({}, "", url);
@@ -726,6 +728,14 @@ export default {
             uiState.expandedCampPanels.delete(itemId);
           } else {
             uiState.expandedCampPanels.add(itemId);
+          }
+          render();
+          break;
+        case "toggle-expand-item":
+          if (uiState.expandedApprovedItems.has(itemId)) {
+            uiState.expandedApprovedItems.delete(itemId);
+          } else {
+            uiState.expandedApprovedItems.add(itemId);
           }
           render();
           break;
