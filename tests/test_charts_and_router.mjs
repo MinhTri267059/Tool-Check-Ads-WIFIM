@@ -432,8 +432,8 @@ test("format helpers, CSV parser, and generateAutoEvaluation handle edge cases c
 
 test("seline-theme and renderChartSvg apply Be Vietnam Pro, dashed grid, and dual PDF palettes", () => {
   assert.ok(CHART_FONT_FAMILY.includes("Be Vietnam Pro"));
-  assert.equal(SELINE_PALETTE[0], "#1c1917");
-  assert.equal(SELINE_PALETTE[1], "#3ba6f1");
+  assert.equal(SELINE_PALETTE[0], "#2563eb");
+  assert.equal(SELINE_PALETTE[1], "#10b981");
   assert.equal(CLASSIC_PDF_PALETTE[1], "#1a9e52");
 
   const themed = applyBaseChartTheme(
@@ -445,7 +445,7 @@ test("seline-theme and renderChartSvg apply Be Vietnam Pro, dashed grid, and dua
     "seline"
   );
   assert.equal(themed.yAxis.splitLine.lineStyle.type, "dashed");
-  assert.equal(themed.yAxis.splitLine.lineStyle.color, "#e8e6e5");
+  assert.equal(themed.yAxis.splitLine.lineStyle.color, "#e2e8f0");
   assert.ok(themed.textStyle.fontFamily.includes("Be Vietnam Pro"));
 
   const svgModern = renderChartSvg(
@@ -545,8 +545,8 @@ test("A2 combo & A4 computeProjectDailyBudget deduplicate CBO campaigns and isol
   assert.deepEqual(soloBudget, { budget: 1200000, source: "account_limit" });
 
   const combo = buildDashboardProjectComboOption(allProjects, { metric: "cpr" });
-  assert.equal(combo.option.series[0].itemStyle.color, "#1c1917");
-  assert.equal(combo.option.series[1].lineStyle.color, "#3ba6f1");
+  assert.equal(combo.option.series[0].itemStyle.color, "#2563eb");
+  assert.equal(combo.option.series[1].lineStyle.color, "#0ea5e9");
   assert.equal(combo.option.series[0].data[0].projectId, "p_cbo");
 
   const { healthCounts, pacingRows } = buildDashboardHealthAndPacingData(allProjects, accounts, { daysCount: 1 });
@@ -646,7 +646,7 @@ test("B2 contribution, B3 frequency thresholds, and B4 inverted CP/KQ polarity +
   const cprItem = deltaBetter.items.find((i) => i.key === "cpr");
   assert.equal(cprItem.deltaPct, -37.5);
   assert.equal(cprItem.sentiment, "positive");
-  assert.equal(cprItem.color, "#0f766e");
+  assert.equal(cprItem.color, "#059669");
 
   const spendItem = deltaBetter.items.find((i) => i.key === "spend");
   assert.equal(spendItem.sentiment, "neutral");
@@ -689,7 +689,7 @@ test("buildPdfProjectChartsHtml emits 2 inline SVGs with Be Vietnam Pro and clas
   assert.ok(modernHtml.includes("break-inside: avoid"));
   assert.equal((modernHtml.match(/<svg\b/g) || []).length, 2);
   assert.ok(modernHtml.includes("Be Vietnam Pro"));
-  assert.ok(modernHtml.includes("#3ba6f1"));
+  assert.ok(modernHtml.includes("#0ea5e9"));
   assert.equal(EMOJI_RE.test(modernHtml), false);
 
   const classicHtml = buildPdfProjectChartsHtml(

@@ -57,11 +57,11 @@ function getSyncLogMeta(logType) {
 function renderHistoryEmptyState({ title, description, actionHtml = "" }) {
   return `
     <div class="py-12 px-6 text-center flex flex-col items-center">
-      <div class="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-stone-200 bg-stone-50 text-stone-900 mb-3">
+      <div class="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-stone-200 bg-stone-50 text-slate-800 mb-3">
         ${icon("archive", 22)}
       </div>
-      <h2 class="text-[14px] font-semibold text-stone-950">${escapeHtml(title)}</h2>
-      <p class="text-[12px] text-stone-500 max-w-[480px] mt-1.5 mb-4">${escapeHtml(description)}</p>
+      <h2 class="text-[15px] font-semibold text-slate-800">${escapeHtml(title)}</h2>
+      <p class="text-[13px] text-stone-500 max-w-[480px] mt-1.5 mb-4">${escapeHtml(description)}</p>
       ${actionHtml}
     </div>
   `;
@@ -346,8 +346,8 @@ export function renderHistoryView({
     <div class="history-module flex flex-col gap-4">
       <div class="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 class="text-[18px] font-semibold text-stone-950 leading-tight">Lịch sử &amp; Bản lưu</h1>
-          <p class="text-[12px] text-stone-500 mt-1">
+          <h1 class="text-[20px] font-semibold text-slate-800 leading-tight">Lịch sử &amp; Bản lưu</h1>
+          <p class="text-[13px] text-stone-500 mt-1">
             Xem lại báo cáo PDF đã xuất, khôi phục bản chụp số liệu quét và kiểm tra nhật ký đồng bộ.
           </p>
         </div>
@@ -366,7 +366,7 @@ export function renderHistoryView({
             <input
               type="search"
               id="history-search-input"
-              class="seline-input text-[13px]"
+              class="seline-input text-[14px]"
               value="${escapeHtml(searchQuery)}"
               placeholder="Lọc theo tên dự án, tiêu đề..."
               aria-label="Lọc lịch sử theo tên dự án"

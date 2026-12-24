@@ -7,39 +7,40 @@ export const CHART_FONT_FAMILY =
   '"Be Vietnam Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
 
 export const SELINE_PALETTE = [
-  "#1c1917", // Soot (primary metric / spend)
-  "#3ba6f1", // Cyan Signal (results / messages / focus)
-  "#78716c", // Warm Gray (neutral / comparison)
-  "#0f766e", // Calm Signal OK
-  "#b45309", // Calm Signal Warn
-  "#be123c", // Calm Signal Error
-  "#d6d3d1"  // Stone Muted (other / remainder)
+  "#2563eb", // Royal Blue (primary metric / spend)
+  "#10b981", // Emerald (results / messages / focus)
+  "#6366f1", // Indigo (secondary / comparison)
+  "#0ea5e9", // Sky Blue (CTR / engagement)
+  "#f59e0b", // Amber Warn
+  "#f43f5e", // Rose Error
+  "#94a3b8"  // Slate Muted (other / remainder)
 ];
 
 export const CLASSIC_PDF_PALETTE = [
-  "#1c1917", // Soot (spend)
+  "#1e293b", // Slate 800 (spend)
   "#1a9e52", // WIFIM Classic Green (messages / efficiency)
   "#147a3e", // WIFIM Dark Green
   "#52796f", // Muted Sage
-  "#b45309", // Amber Warn
-  "#d6d3d1"  // Stone Muted
+  "#d97706", // Amber Warn
+  "#cbd5e1"  // Slate Muted
 ];
 
 export const SELINE_COLORS = {
-  soot: "#1c1917",
-  cyan: "#3ba6f1",
-  cyanEdge: "#3398e1",
-  skyWash: "#c1e1f7",
-  warmGray: "#78716c",
-  ashGray: "#a8a29e",
-  stoneBorder: "#e8e6e5",
-  stoneMuted: "#d6d3d1",
-  stoneCanvas: "#fafaf9",
-  ink: "#0c0a09",
+  soot: "#2563eb",
+  cyan: "#0ea5e9",
+  cyanEdge: "#0284c7",
+  skyWash: "#dbeafe",
+  warmGray: "#475569",
+  ashGray: "#94a3b8",
+  stoneBorder: "#e2e8f0",
+  stoneMuted: "#cbd5e1",
+  stoneCanvas: "#f8fafc",
+  ink: "#1e293b",
   white: "#ffffff",
-  ok: "#0f766e",
-  warn: "#b45309",
-  err: "#be123c"
+  ok: "#059669",
+  warn: "#d97706",
+  err: "#e11d48",
+  indigo: "#6366f1"
 };
 
 export const CLASSIC_PDF_COLORS = {
@@ -65,7 +66,7 @@ function normalizeAxis(axis, isYAxis = false) {
       ...ax,
       axisLine: {
         show: isCategory,
-        lineStyle: { color: "#e8e6e5", width: 1 },
+        lineStyle: { color: "#e2e8f0", width: 1 },
         ...(ax.axisLine || {})
       },
       axisTick: {
@@ -74,20 +75,20 @@ function normalizeAxis(axis, isYAxis = false) {
       },
       axisLabel: {
         fontFamily: CHART_FONT_FAMILY,
-        color: "#78716c",
-        fontSize: 11,
+        color: "#475569",
+        fontSize: 12,
         ...(ax.axisLabel || {})
       },
       nameTextStyle: {
         fontFamily: CHART_FONT_FAMILY,
-        color: "#78716c",
-        fontSize: 11,
+        color: "#475569",
+        fontSize: 12,
         ...(ax.nameTextStyle || {})
       },
       splitLine: {
         show: ax.splitLine?.show ?? defaultSplitShow,
         lineStyle: {
-          color: "#e8e6e5",
+          color: "#e2e8f0",
           type: "dashed",
           width: 1,
           ...(ax.splitLine?.lineStyle || {})
@@ -127,8 +128,8 @@ export function applyBaseChartTheme(option = {}, paletteKey = "seline") {
     backgroundColor: src.backgroundColor ?? "transparent",
     textStyle: {
       fontFamily: CHART_FONT_FAMILY,
-      color: "#0c0a09",
-      fontSize: 12,
+      color: "#1e293b",
+      fontSize: 13,
       ...(src.textStyle || {})
     }
   };
@@ -138,12 +139,12 @@ export function applyBaseChartTheme(option = {}, paletteKey = "seline") {
       ...t,
       textStyle: {
         fontFamily: CHART_FONT_FAMILY,
-        color: "#0c0a09",
+        color: "#1e293b",
         ...(t.textStyle || {})
       },
       subtextStyle: {
         fontFamily: CHART_FONT_FAMILY,
-        color: "#78716c",
+        color: "#475569",
         ...(t.subtextStyle || {})
       }
     });
@@ -161,8 +162,8 @@ export function applyBaseChartTheme(option = {}, paletteKey = "seline") {
         ...src.legend,
         textStyle: {
           fontFamily: CHART_FONT_FAMILY,
-          color: "#78716c",
-          fontSize: 12,
+          color: "#334155",
+          fontSize: 13,
           ...(src.legend.textStyle || {})
         }
       };
@@ -174,7 +175,7 @@ export function applyBaseChartTheme(option = {}, paletteKey = "seline") {
       themed.tooltip = {
         confine: true,
         backgroundColor: "#ffffff",
-        borderColor: "#e8e6e5",
+        borderColor: "#e2e8f0",
         borderWidth: 1,
         padding: [8, 12],
         extraCssText:
@@ -182,8 +183,8 @@ export function applyBaseChartTheme(option = {}, paletteKey = "seline") {
         ...src.tooltip,
         textStyle: {
           fontFamily: CHART_FONT_FAMILY,
-          color: "#0c0a09",
-          fontSize: 12.5,
+          color: "#1e293b",
+          fontSize: 13,
           ...(src.tooltip.textStyle || {})
         }
       };
@@ -193,15 +194,15 @@ export function applyBaseChartTheme(option = {}, paletteKey = "seline") {
       trigger: "axis",
       confine: true,
       backgroundColor: "#ffffff",
-      borderColor: "#e8e6e5",
+      borderColor: "#e2e8f0",
       borderWidth: 1,
       padding: [8, 12],
       extraCssText:
         "box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06); border-radius: 8px; font-variant-numeric: tabular-nums;",
       textStyle: {
         fontFamily: CHART_FONT_FAMILY,
-        color: "#0c0a09",
-        fontSize: 12.5
+        color: "#1e293b",
+        fontSize: 13
       }
     };
   }

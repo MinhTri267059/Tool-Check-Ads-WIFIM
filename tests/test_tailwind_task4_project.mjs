@@ -193,8 +193,8 @@ test("Task 4.5: Column 1 stacks Ad Set + Campaign subtitle, and thead/tbody/tfoo
   };
 
   const parts7 = assertCountsMatch({ ...DEFAULT_VISIBLE_COLS }, "7-col");
-  assert.match(parts7.tbodyHtml, /13px[\s\S]*font-medium[\s\S]*W_BỘ ĐỘI XUẤT NGŨ/);
-  assert.match(parts7.tbodyHtml, /12px[\s\S]*text-warm-gray[\s\S]*Chiến dịch Tuyển sinh Q4/);
+  assert.match(parts7.tbodyHtml, /14px[\s\S]*font-medium[\s\S]*W_BỘ ĐỘI XUẤT NGŨ/);
+  assert.match(parts7.tbodyHtml, /13px[\s\S]*text-warm-gray[\s\S]*Chiến dịch Tuyển sinh Q4/);
 
   const all14 = Object.fromEntries(COL_DEFINITIONS.map((c) => [c.key, true]));
   assertCountsMatch(all14, "14-col");

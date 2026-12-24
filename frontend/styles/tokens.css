@@ -119,31 +119,32 @@
   --font-sans: "Be Vietnam Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
-  /* Seline Stone & Ink Palette */
-  --color-stone-canvas: #fafaf9;
+  /* Modern Slate & Cobalt SaaS Palette (no harsh pure-black) */
+  --color-stone-canvas: #f8fafc;
   --color-pure-white: #ffffff;
-  --color-stone-border: #e8e6e5;
-  --color-stone-muted: #d6d3d1;
-  --color-ash-gray: #a8a29e;
-  --color-warm-gray: #78716c;
-  --color-ink-black: #0c0a09;
-  --color-soot: #1c1917;
+  --color-stone-border: #e2e8f0;
+  --color-stone-muted: #cbd5e1;
+  --color-ash-gray: #94a3b8;
+  --color-warm-gray: #475569;
+  --color-ink-black: #1e293b;
+  --color-soot: #334155;
 
-  /* Single Chromatic Accent (Cyan Signal) */
-  --color-sky-wash: #c1e1f7;
-  --color-cyan-signal: #3ba6f1;
-  --color-cyan-edge: #3398e1;
+  /* Primary Brand Accent (Royal Blue) */
+  --color-sky-wash: #dbeafe;
+  --color-cyan-signal: #2563eb;
+  --color-cyan-edge: #1d4ed8;
+  --color-brand-soft: #eff6ff;
 
-  /* Calm Semantic Signals (text, 6px dots, subtle pills only) */
-  --color-signal-ok: #0f766e;
-  --color-signal-ok-bg: #f0fdfa;
-  --color-signal-ok-border: #99f6e4;
+  /* Calm Semantic Signals */
+  --color-signal-ok: #059669;
+  --color-signal-ok-bg: #ecfdf5;
+  --color-signal-ok-border: #a7f3d0;
 
-  --color-signal-warn: #b45309;
+  --color-signal-warn: #d97706;
   --color-signal-warn-bg: #fffbeb;
   --color-signal-warn-border: #fde68a;
 
-  --color-signal-err: #be123c;
+  --color-signal-err: #e11d48;
   --color-signal-err-bg: #fff1f2;
   --color-signal-err-border: #fecdd3;
 
@@ -162,14 +163,14 @@
   --pdf-green-zebra: var(--pdf-green-stripe);
 
   /* Type Scale */
-  --text-caption: 11px;
-  --text-xs: 12px;
-  --text-sm: 13px;
-  --text-base: 14px;
-  --text-body-lg: 16px;
+  --text-caption: 12px;
+  --text-xs: 13px;
+  --text-sm: 14px;
+  --text-base: 15px;
+  --text-body-lg: 17px;
   --text-subheading: 20px;
-  --text-heading-sm: 24px;
-  --text-heading: 32px;
+  --text-heading-sm: 28px;
+  --text-heading: 34px;
 
   --leading-tight: 1.2;
   --leading-snug: 1.35;

@@ -226,7 +226,7 @@ export function renderDashboardEmptyView({ accountsCount = 0 } = {}) {
             ${icon("dashboard", 20)}
           </div>
           <h1 class="page-title">Chào mừng đến với Seline Ads Monitor</h1>
-          <p class="muted-text mt-2.5 text-[13px] leading-relaxed">
+          <p class="muted-text mt-2.5 text-[14px] leading-relaxed">
             ${
               hasAccounts
                 ? `Bạn đã kết nối ${fmtVN(accountsCount)} tài khoản Meta Ads. Hãy tạo dự án đầu tiên để bắt đầu theo dõi chi phí, tin nhắn và xuất báo cáo PDF A4.`
@@ -251,21 +251,21 @@ export function renderDashboardEmptyView({ accountsCount = 0 } = {}) {
           <div class="guide-step-card">
             <div class="flex items-center gap-2">
               <span class="step-number-badge">1</span>
-              <strong class="text-[13px] text-ink-black">Thêm tài khoản Ads</strong>
+              <strong class="text-[14px] text-ink-black">Thêm tài khoản Ads</strong>
             </div>
             <p class="muted-text">Nhập Cookie phiên trình duyệt hoặc Token EAAG để kết nối Read-Only tới Meta Ads Manager.</p>
           </div>
           <div class="guide-step-card">
             <div class="flex items-center gap-2">
               <span class="step-number-badge">2</span>
-              <strong class="text-[13px] text-ink-black">Tạo dự án &amp; nối tài khoản</strong>
+              <strong class="text-[14px] text-ink-black">Tạo dự án &amp; nối tài khoản</strong>
             </div>
             <p class="muted-text">Gắn mỗi khách hàng thành một dự án riêng để theo dõi chi phí, CP/KQ và biểu đồ tiến độ.</p>
           </div>
           <div class="guide-step-card">
             <div class="flex items-center gap-2">
               <span class="step-number-badge">3</span>
-              <strong class="text-[13px] text-ink-black">Quét số liệu &amp; Xuất PDF</strong>
+              <strong class="text-[14px] text-ink-black">Quét số liệu &amp; Xuất PDF</strong>
             </div>
             <p class="muted-text">Cập nhật số liệu 3 tầng tự động và xuất báo cáo A4 lẻ hoặc gói ZIP hàng loạt.</p>
           </div>
@@ -318,9 +318,9 @@ function renderSystemKpiCardsHtml(totals, daysCount) {
         .map(
           (c) => `
         <article class="kpi-card">
-          <div class="kpi-label text-[12px] font-medium text-warm-gray">${escapeHtml(c.label)}</div>
+          <div class="kpi-label text-[13px] font-medium text-warm-gray">${escapeHtml(c.label)}</div>
           <div class="kpi-value text-[24px] font-semibold tabular-nums text-ink-black">${escapeHtml(c.value)}</div>
-          <div class="kpi-subline text-[12px] text-warm-gray truncate" title="${escapeHtml(c.subline)}">${escapeHtml(c.subline)}</div>
+          <div class="kpi-subline text-[13px] text-warm-gray truncate" title="${escapeHtml(c.subline)}">${escapeHtml(c.subline)}</div>
         </article>
       `
         )
@@ -360,7 +360,7 @@ function renderPacingRowsHtml(pacingRows) {
               : ""
           }
           <div class="pacing-row-sub">
-            <span class="status-tag ${pillCls} px-2 py-0.5 text-[11px]">
+            <span class="status-tag ${pillCls} px-2 py-0.5 text-[12px]">
               <span class="status-dot ${fillCls}" aria-hidden="true"></span>
               <span>${escapeHtml(row.statusLabel)}</span>
             </span>
@@ -461,7 +461,7 @@ function renderChartsGridHtml(model, uiState = {}) {
         </div>
         <div class="pacing-section">
           <div class="pacing-section-head">
-            <span class="text-[12px] font-medium text-warm-gray">Tiến độ ngân sách ngày theo dự án</span>
+            <span class="text-[13px] font-medium text-warm-gray">Tiến độ ngân sách ngày theo dự án</span>
             <span class="muted-text num">${fmtVN(healthAndPacing.pacingRows.length)} dự án</span>
           </div>
           <div class="pacing-list">
@@ -480,7 +480,7 @@ function renderProjectsComparisonTableHtml(projectRows, systemTotals) {
         r.accountStatus === "active" ? "ok" : r.accountStatus === "expired" ? "err" : "warn";
       const issueBadge =
         r.issueAdSets > 0
-          ? `<span class="status-tag err px-2 py-0.5 text-[11px]">${fmtVN(r.issueAdSets)} lỗi PP</span>`
+          ? `<span class="status-tag err px-2 py-0.5 text-[12px]">${fmtVN(r.issueAdSets)} lỗi PP</span>`
           : "";
 
       return `

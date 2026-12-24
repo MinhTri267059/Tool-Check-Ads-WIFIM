@@ -196,11 +196,11 @@ export function buildDashboardSpendShareOption(projects, { onlyActive = true } =
   const rest = spending.slice(6);
   const donutPalette = [
     SELINE_COLORS.soot,
-    SELINE_COLORS.cyan,
     SELINE_COLORS.ok,
-    SELINE_COLORS.warmGray,
+    SELINE_COLORS.indigo,
+    SELINE_COLORS.cyan,
     SELINE_COLORS.warn,
-    "#52796f",
+    "#ec4899",
     SELINE_COLORS.stoneMuted
   ];
 
@@ -338,7 +338,7 @@ export function buildDashboardProjectComboOption(
     },
     option: {
       grid: {
-        top: 44,
+        top: 62,
         right: 54,
         bottom: selected.length > 6 ? 36 : 28,
         left: 54,
@@ -375,11 +375,13 @@ export function buildDashboardProjectComboOption(
         {
           type: "value",
           name: "Chi phí",
+          nameGap: 14,
           axisLabel: { formatter: (v) => fmtCompactVN(v) }
         },
         {
           type: "value",
           name: lineLabel,
+          nameGap: 14,
           splitLine: { show: false },
           axisLabel: {
             formatter:
@@ -499,7 +501,7 @@ export function buildDashboardDailyTrendOption(
     return {
       mode: "daily",
       option: {
-        grid: { top: 44, right: 48, bottom: 28, left: 54, containLabel: false },
+        grid: { top: 62, right: 48, bottom: 28, left: 54, containLabel: false },
         legend: {
           top: 0,
           left: 0,
@@ -526,11 +528,13 @@ export function buildDashboardDailyTrendOption(
           {
             type: "value",
             name: "Chi phí",
+            nameGap: 14,
             axisLabel: { formatter: (v) => fmtCompactVN(v) }
           },
           {
             type: "value",
             name: "Tin nhắn",
+            nameGap: 14,
             splitLine: { show: false },
             axisLabel: { formatter: (v) => fmtVN(v) }
           }
@@ -584,7 +588,7 @@ export function buildDashboardDailyTrendOption(
   return {
     mode: "single_day",
     option: {
-      grid: { top: 54, right: 24, bottom: 26, left: 12, containLabel: true },
+      grid: { top: 58, right: 24, bottom: 26, left: 12, containLabel: true },
       legend: {
         top: 0,
         left: 0,
@@ -745,11 +749,14 @@ export function buildDashboardHealthAndPacingData(
 
   const totalBar = Math.max(1, healthCounts.total);
   const healthOption = {
-    grid: { top: 28, right: 8, bottom: 8, left: 8, containLabel: false },
+    grid: { top: 52, right: 8, bottom: 6, left: 8, containLabel: false },
     legend: {
       top: 0,
       left: 0,
       itemGap: 10,
+      itemWidth: 12,
+      itemHeight: 8,
+      textStyle: { fontSize: 12, color: SELINE_COLORS.warmGray },
       data: [
         "Hiệu quả (có KQ)",
         "Chạy chưa ra tin",

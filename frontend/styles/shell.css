@@ -62,7 +62,7 @@
 .brand-logo svg {
   width: 18px;
   height: 18px;
-  stroke: var(--color-ink-black);
+  stroke: var(--color-cyan-signal);
   flex-shrink: 0;
 }
 
@@ -82,8 +82,8 @@
 }
 
 .sidebar-project-select {
-  height: 34px;
-  font-size: 13px;
+  height: 36px;
+  font-size: 14px;
   font-weight: 500;
   padding: 5px 10px;
   border-radius: 8px;
@@ -106,7 +106,7 @@
 
 .sidebar-section-label {
   padding: 0 8px 4px;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 500;
   color: var(--color-warm-gray);
 }
@@ -115,11 +115,11 @@
   display: flex;
   align-items: center;
   gap: 9px;
-  height: 34px;
+  height: 36px;
   padding: 0 10px;
   border-radius: 8px;
   border: 1px solid transparent;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 400;
   color: var(--color-warm-gray);
   transition: color 0.14s ease, background-color 0.14s ease, border-color 0.14s ease;
@@ -136,14 +136,14 @@
 
 .sidebar-nav-link:hover {
   color: var(--color-ink-black);
-  background-color: rgba(255, 255, 255, 0.7);
+  background-color: rgba(255, 255, 255, 0.85);
 }
 
 .sidebar-nav-link.active {
-  color: var(--color-ink-black);
-  font-weight: 500;
-  background-color: var(--color-pure-white);
-  border-color: var(--color-stone-border);
+  color: var(--color-cyan-edge);
+  font-weight: 600;
+  background-color: var(--color-brand-soft);
+  border-color: var(--color-sky-wash);
   box-shadow: var(--shadow-subtle);
 }
 

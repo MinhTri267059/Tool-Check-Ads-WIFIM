@@ -496,7 +496,7 @@ test("buildReportA4SheetHtml supports dual pdfTheme (classic #1a9e52 vs modern #
   assert.ok(modernHtml.includes('class="pdf-charts-section"'));
   assert.equal((modernHtml.match(/<svg\b/g) || []).length, 2);
   assert.ok(modernHtml.includes("Be Vietnam Pro"));
-  assert.ok(modernHtml.includes("#3ba6f1"));
+  assert.ok(modernHtml.includes("#0ea5e9"));
   assert.equal(EMOJI_RE.test(modernHtml), false, "Modern A4 HTML must contain zero emojis");
 
   const noChartsHtml = buildReportA4SheetHtml(reportData, {

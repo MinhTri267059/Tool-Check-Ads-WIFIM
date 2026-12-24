@@ -142,18 +142,18 @@ function renderEmptyBatchStateHtml() {
   return `
     <div class="batch-module flex flex-col gap-4">
       <div>
-        <h1 class="text-[18px] font-semibold text-stone-950">Xuất Báo cáo Hàng loạt (ZIP)</h1>
-        <p class="text-[12px] text-stone-500 mt-1">
+        <h1 class="text-[20px] font-semibold text-slate-800">Xuất Báo cáo Hàng loạt (ZIP)</h1>
+        <p class="text-[13px] text-stone-500 mt-1">
           Tạo đợt báo cáo cho nhiều dự án cùng lúc theo quy trình 4 bước: Nháp, Chờ duyệt, Admin nhận xét &amp; Duyệt OK, và Đóng gói ZIP (PDF + CSV).
         </p>
       </div>
 
       <div class="empty-state-card" id="batch-empty-state">
-        <div class="inline-flex h-12 w-12 items-center justify-center rounded-xl border border-stone-200 bg-stone-50 text-stone-900 mb-3">
+        <div class="inline-flex h-12 w-12 items-center justify-center rounded-xl border border-stone-200 bg-stone-50 text-slate-800 mb-3">
           ${icon("package", 24)}
         </div>
-        <h2 class="text-[14px] font-semibold text-stone-950">Chưa có đợt báo cáo hàng loạt nào</h2>
-        <p class="text-[12px] text-stone-500 max-w-[540px] mx-auto mt-1.5 mb-4">
+        <h2 class="text-[15px] font-semibold text-slate-800">Chưa có đợt báo cáo hàng loạt nào</h2>
+        <p class="text-[13px] text-stone-500 max-w-[540px] mx-auto mt-1.5 mb-4">
           Chọn danh sách dự án và kỳ thời gian chung, để Admin xem trước từng bản A4, chỉnh sửa nhận xét và xuất hàng loạt file PDF + bảng tổng hợp CSV trong 1 gói ZIP.
         </p>
         <button type="button" class="btn-primary" data-batch-action="open-create-batch">
@@ -192,7 +192,7 @@ function renderBatchSelectorHtml(batches, activeBatchId) {
     <div class="flat-card shadowless batch-selector-card">
       <div class="batch-selector-head">
         <div class="flex items-center gap-2 flex-wrap">
-          <span class="text-[13px] font-semibold text-stone-950">Danh sách đợt báo cáo</span>
+          <span class="text-[14px] font-semibold text-slate-800">Danh sách đợt báo cáo</span>
           <span class="status-tag num" id="batch-total-count-badge">${batches.length} đợt</span>
         </div>
         <button type="button" class="btn-ghost btn-sm" data-batch-action="open-create-batch">
@@ -321,12 +321,12 @@ function renderBatchItemCardHtml(item, idx, opts, uiState) {
       <article class="batch-item-collapsed bg-white border border-stone-200 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3" data-batch-item-id="${escapeHtml(item.itemId)}">
         <div class="flex items-center gap-3 min-w-0 flex-1">
           <span class="batch-item-index num">#${idx + 1}</span>
-          <span class="text-[13px] font-semibold text-stone-950 truncate">${escapeHtml(item.projectName)}</span>
+          <span class="text-[14px] font-semibold text-slate-800 truncate">${escapeHtml(item.projectName)}</span>
           <span class="batch-status-badge sm ${stMeta.cls}">
             <span class="status-dot ${stMeta.dotCls}" aria-hidden="true"></span>
             <span>${stMeta.label}</span>
           </span>
-          <span class="text-[12px] text-stone-500 num truncate">
+          <span class="text-[13px] text-stone-500 num truncate">
             ${fmtVN(tot.spend)}đ · ${fmtVN(tot.messages)} tin nhắn · CP/KQ ${tot.cpr > 0 ? `${fmtVN(tot.cpr)}đ` : "—"}
           </span>
         </div>
@@ -409,7 +409,7 @@ function renderBatchItemCardHtml(item, idx, opts, uiState) {
             </span>
             ${
               item.approvedAt
-                ? `<span class="text-[12px] num text-emerald-700">Duyệt lúc ${escapeHtml(item.approvedAt)}</span>`
+                ? `<span class="text-[13px] num text-emerald-700">Duyệt lúc ${escapeHtml(item.approvedAt)}</span>`
                 : ""
             }
           </div>
@@ -546,7 +546,7 @@ export function renderBatchReportsView({
     visibleItems.length === 0
       ? `
         <div class="empty-state-card py-7 px-5">
-          <div class="text-[12px] text-stone-500">Không có dự án nào trong bộ lọc trạng thái này.</div>
+          <div class="text-[13px] text-stone-500">Không có dự án nào trong bộ lọc trạng thái này.</div>
         </div>
       `
       : visibleItems
@@ -564,8 +564,8 @@ export function renderBatchReportsView({
     <div class="batch-module flex flex-col gap-4">
       <div class="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 class="text-[18px] font-semibold text-stone-950 leading-tight">Quản lý Đợt Báo cáo &amp; Xuất ZIP</h1>
-          <p class="text-[12px] text-stone-500 mt-1">
+          <h1 class="text-[20px] font-semibold text-slate-800 leading-tight">Quản lý Đợt Báo cáo &amp; Xuất ZIP</h1>
+          <p class="text-[13px] text-stone-500 mt-1">
             Theo dõi trạng thái Nháp, Chờ duyệt, Admin nhận xét &amp; Duyệt OK, tùy chọn giao diện PDF và đóng gói file ZIP kèm CSV tổng hợp.
           </p>
         </div>
@@ -580,7 +580,7 @@ export function renderBatchReportsView({
         <div class="batch-active-top">
           <div class="min-w-0 flex-1">
             <div class="batch-active-title-row">
-              <h2 class="text-[14px] font-semibold text-stone-950" id="active-batch-title">${escapeHtml(activeBatch.name)}</h2>
+              <h2 class="text-[15px] font-semibold text-slate-800" id="active-batch-title">${escapeHtml(activeBatch.name)}</h2>
               <span class="batch-status-badge ${statusMeta.cls}" id="active-batch-status-badge">
                 <span class="status-dot ${statusMeta.dotCls}" aria-hidden="true"></span>
                 <span>${statusMeta.label}</span>
@@ -614,7 +614,7 @@ export function renderBatchReportsView({
         <div class="batch-filter-pills" id="batch-item-filter-pills">
           ${filterPillsHtml}
         </div>
-        <div class="text-[12px] text-stone-500 num">
+        <div class="text-[13px] text-stone-500 num">
           Đang hiển thị ${visibleItems.length}/${items.length} dự án
         </div>
       </div>

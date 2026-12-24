@@ -569,8 +569,8 @@ export function renderAdGroupsTableParts({
       const roasText = row.spend > 0 && row.gmv > 0 ? `${(row.gmv / row.spend).toFixed(2)}x` : "—";
       const budgetHtml =
         row.budget && row.budget > 0
-          ? `<div class="num font-medium text-ink-black">${fmtVN(row.budget)}đ</div><div class="text-[11px] text-warm-gray">${escapeHtml(row.budgetType || "Hàng ngày")}</div>`
-          : `<div class="text-[11px] text-warm-gray">${escapeHtml(row.budgetType || "Ngân sách nhóm QC")}</div>`;
+          ? `<div class="num font-medium text-ink-black">${fmtVN(row.budget)}đ</div><div class="text-[12px] text-warm-gray">${escapeHtml(row.budgetType || "Hàng ngày")}</div>`
+          : `<div class="text-[12px] text-warm-gray">${escapeHtml(row.budgetType || "Ngân sách nhóm QC")}</div>`;
 
       const spendDeltaPill =
         !project?._isWindowSlice && Number(row.prevSpend) > 0
@@ -581,8 +581,8 @@ export function renderAdGroupsTableParts({
         ${
           visibleCols.attribution
             ? `<td style="min-width: 150px;">
-                <div class="text-[12px] font-medium text-ink-black">${escapeHtml(row.resultType || "Lượt bắt đầu trò chuyện")}</div>
-                <div class="text-[11px] text-warm-gray">${escapeHtml(row.attributionSetting || "7 ngày click hoặc 1 ngày xem")}</div>
+                <div class="text-[13px] font-medium text-ink-black">${escapeHtml(row.resultType || "Lượt bắt đầu trò chuyện")}</div>
+                <div class="text-[12px] text-warm-gray">${escapeHtml(row.attributionSetting || "7 ngày click hoặc 1 ngày xem")}</div>
                </td>`
             : ""
         }
@@ -630,14 +630,14 @@ export function renderAdGroupsTableParts({
         const titleHtml =
           tableMode === "ad"
             ? `
-              <div class="text-[13px] font-medium text-ink-black">${escapeHtml(getAdItemDisplayName(ag))}</div>
-              <div class="text-[12px] text-warm-gray mt-0.5">${escapeHtml(
+              <div class="text-[14px] font-medium text-ink-black">${escapeHtml(getAdItemDisplayName(ag))}</div>
+              <div class="text-[13px] text-warm-gray mt-0.5">${escapeHtml(
                 ag.adsetName ? `${ag.adsetName} · ${ag.campaignName || "—"}` : ag.campaignName || "—"
               )}</div>
             `
             : `
-              <div class="text-[13px] font-medium text-ink-black">${escapeHtml(ag.adsetName || ag.name || "—")}</div>
-              <div class="text-[12px] text-warm-gray mt-0.5">${escapeHtml(ag.campaignName || "—")}</div>
+              <div class="text-[14px] font-medium text-ink-black">${escapeHtml(ag.adsetName || ag.name || "—")}</div>
+              <div class="text-[13px] text-warm-gray mt-0.5">${escapeHtml(ag.campaignName || "—")}</div>
               ${
                 canExpand
                   ? `
@@ -689,7 +689,7 @@ export function renderAdGroupsTableParts({
                 ${visibleCols.campaign ? `<td class="muted-text">${escapeHtml(child.campaignName || "—")}</td>` : ""}
                 <td class="pd-name-cell">
                   <div class="pd-child-indent">
-                    <span class="text-[12px] text-ink-black">${escapeHtml(getAdItemDisplayName(child))}</span>
+                    <span class="text-[13px] text-ink-black">${escapeHtml(getAdItemDisplayName(child))}</span>
                   </div>
                 </td>
                 ${renderDataCells(child, true)}
@@ -895,8 +895,8 @@ export function renderBottomTabbedCardHtml({ project, syncLogs = [], activityFil
               return `
                 <tr>
                   <td>
-                    <div class="text-[13px] font-medium text-ink-black">${escapeHtml(c.name)}</div>
-                    <div class="text-[12px] text-warm-gray num">${c.adsetCount} nhóm QC</div>
+                    <div class="text-[14px] font-medium text-ink-black">${escapeHtml(c.name)}</div>
+                    <div class="text-[13px] text-warm-gray num">${c.adsetCount} nhóm QC</div>
                   </td>
                   <td class="text-right num">${fmtVN(c.messages)}</td>
                   <td class="text-right num">${fmtVN(c.reach)}</td>

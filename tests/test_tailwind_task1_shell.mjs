@@ -212,31 +212,31 @@ test("Task 1.3: frontend/styles/shell.css enforces 232px sidebar, 52px topbar, a
   assert.ok(/padding\s*:\s*0\s*!important/.test(printBlock), "@media print must set padding: 0 !important");
 });
 
-test("Task 1.4: frontend/styles/base.css enforces strict 6-step type scale (24/18/14/13/12/11px) and sentence-case 12px .seline-table th", () => {
+test("Task 1.4: frontend/styles/base.css enforces strict 6-step type scale (28/20/15/14/13/12px) and sentence-case 13px .seline-table th", () => {
   const baseCss = fs.readFileSync(path.join(REPO_ROOT, "frontend", "styles", "base.css"), "utf8");
   assert.equal(EMOJI_RE.test(baseCss), false, "base.css must have ZERO emojis");
 
-  for (const px of ["24px", "18px", "14px", "13px", "12px", "11px"]) {
+  for (const px of ["28px", "20px", "15px", "14px", "13px", "12px"]) {
     assert.ok(baseCss.includes(px), `base.css must define type scale step ${px}`);
   }
 
   const kpiValueRule = extractCssRule(baseCss, "\\.kpi-value");
-  assert.ok(/font-size\s*:\s*24px/.test(kpiValueRule), ".kpi-value must use 24px font-size");
+  assert.ok(/font-size\s*:\s*28px/.test(kpiValueRule), ".kpi-value must use 28px font-size");
   assert.ok(/font-weight\s*:\s*600/.test(kpiValueRule), ".kpi-value must use 600 SemiBold weight");
 
   const pageTitleRule = extractCssRule(baseCss, "\\.page-title");
-  assert.ok(/font-size\s*:\s*18px/.test(pageTitleRule), ".page-title must use 18px font-size");
+  assert.ok(/font-size\s*:\s*20px/.test(pageTitleRule), ".page-title must use 20px font-size");
   assert.ok(/font-weight\s*:\s*600/.test(pageTitleRule), ".page-title must use 600 SemiBold weight");
 
   const subheadingRule = extractCssRule(baseCss, "\\.subheading");
-  assert.ok(/font-size\s*:\s*14px/.test(subheadingRule), ".subheading must use 14px font-size");
+  assert.ok(/font-size\s*:\s*15px/.test(subheadingRule), ".subheading must use 15px font-size");
 
   const tableTdRule = extractCssRule(baseCss, "\\.seline-table\\s+td");
-  assert.ok(/font-size\s*:\s*13px/.test(tableTdRule), ".seline-table td must use 13px font-size");
+  assert.ok(/font-size\s*:\s*14px/.test(tableTdRule), ".seline-table td must use 14px font-size");
 
   const tableThRule = extractCssRule(baseCss, "\\.seline-table\\s+th");
   assert.ok(tableThRule.length > 0, "base.css must define .seline-table th");
-  assert.ok(/font-size\s*:\s*12px/.test(tableThRule), ".seline-table th must be 12px");
+  assert.ok(/font-size\s*:\s*13px/.test(tableThRule), ".seline-table th must be 13px");
   assert.equal(
     /text-transform\s*:\s*uppercase/i.test(tableThRule),
     false,
@@ -244,7 +244,7 @@ test("Task 1.4: frontend/styles/base.css enforces strict 6-step type scale (24/1
   );
 
   const deltaPillRule = extractCssRule(baseCss, "\\.delta-pill");
-  assert.ok(/font-size\s*:\s*11px/.test(deltaPillRule), ".delta-pill must use 11px micro tier");
+  assert.ok(/font-size\s*:\s*12px/.test(deltaPillRule), ".delta-pill must use 12px micro tier");
 });
 
 test("Task 1.5: frontend/main.js keeps icon() calls <= 2, zero emojis/btn-outline-cyan, and renders breadcrumbs + pinned projects + popover helpers", async () => {

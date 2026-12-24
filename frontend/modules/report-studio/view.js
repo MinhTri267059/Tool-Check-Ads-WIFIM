@@ -63,15 +63,15 @@ export function renderReportStudioEmptyView() {
   return `
     <div class="report-studio-module flex flex-col gap-4">
       <div class="no-print">
-        <h1 class="text-[18px] font-semibold text-stone-950">Report Studio — Chỉnh sửa &amp; Xuất PDF A4</h1>
-        <p class="text-[12px] text-stone-500 mt-1">
+        <h1 class="text-[20px] font-semibold text-slate-800">Report Studio — Chỉnh sửa &amp; Xuất PDF A4</h1>
+        <p class="text-[13px] text-stone-500 mt-1">
           Tùy chỉnh kỳ báo cáo, chọn lọc 3 tầng Nhóm QC / Quảng cáo, nhận xét Admin và xuất file PDF A4 gửi khách hàng.
         </p>
       </div>
 
       <div class="empty-state-card">
-        <h2 class="text-[14px] font-semibold text-stone-950">Chưa có dự án nào để hiển thị bản xem trước PDF</h2>
-        <p class="text-[12px] text-stone-500 max-w-[520px] mx-auto mt-2 mb-4">
+        <h2 class="text-[15px] font-semibold text-slate-800">Chưa có dự án nào để hiển thị bản xem trước PDF</h2>
+        <p class="text-[13px] text-stone-500 max-w-[520px] mx-auto mt-2 mb-4">
           Hãy thêm Tài khoản Meta Ads vào kho quản lý và tạo dự án khách hàng đầu tiên để bắt đầu lập báo cáo PDF A4.
         </p>
         <div class="inline-flex gap-2.5 flex-wrap justify-center">
@@ -226,8 +226,8 @@ export function renderReportStudioView({
     <div class="report-studio-module flex flex-col gap-4">
       <div class="flex flex-wrap items-center justify-between gap-3 no-print">
         <div>
-          <h1 class="text-[18px] font-semibold text-stone-950 leading-tight">Report Studio — Chỉnh sửa &amp; Xuất PDF A4</h1>
-          <p class="text-[12px] text-stone-500 mt-0.5">
+          <h1 class="text-[20px] font-semibold text-slate-800 leading-tight">Report Studio — Chỉnh sửa &amp; Xuất PDF A4</h1>
+          <p class="text-[13px] text-stone-500 mt-0.5">
             Chỉnh thông tin kỳ báo cáo, chọn lọc 3 tầng Chiến dịch, nhận xét Admin và duyệt xuất PDF.
           </p>
         </div>
@@ -251,14 +251,14 @@ export function renderReportStudioView({
           <!-- 1. Thông tin & Kỳ báo cáo -->
           <details class="studio-accordion bg-white border border-stone-200 rounded-xl" open>
             <summary class="studio-accordion-summary">
-              <span class="text-[13px] font-semibold text-stone-950">1. Thông tin &amp; Kỳ báo cáo</span>
+              <span class="text-[14px] font-semibold text-slate-800">1. Thông tin &amp; Kỳ báo cáo</span>
               <span id="draft-status-pill" class="status-tag">${escapeHtml(draftStatus)}</span>
             </summary>
             <div class="studio-accordion-body">
               <div class="form-group">
                 <label class="form-label" for="edit-report-project-select">
                   <span>Dự án đang chỉnh sửa</span>
-                  <button type="button" class="btn-ghost btn-sm h-[22px] px-2 text-[11px]" data-rs-action="open-report-picker">Bộ chọn nhanh</button>
+                  <button type="button" class="btn-ghost btn-sm h-[22px] px-2 text-[12px]" data-rs-action="open-report-picker">Bộ chọn nhanh</button>
                 </label>
                 <div class="studio-project-row">
                   <select id="edit-report-project-select" class="seline-select">
@@ -276,7 +276,7 @@ export function renderReportStudioView({
                 <div class="studio-section-box-head">
                   <span class="studio-section-box-title">Khoảng ngày &amp; giờ kỳ báo cáo</span>
                 </div>
-                <div class="studio-form-grid-2">
+                <div class="flex flex-col gap-2 mb-2.5">
                   <div>
                     <label class="studio-sub-label" for="edit-start-date">Từ ngày &amp; giờ</label>
                     <div class="studio-inline-datetime">
@@ -301,7 +301,7 @@ export function renderReportStudioView({
               <div class="studio-section-box">
                 <div class="studio-section-box-head">
                   <span class="studio-section-box-title">Thời điểm lập báo cáo</span>
-                  <button type="button" class="btn-ghost btn-sm h-6 px-2 text-[11px]" data-rs-action="set-now">Hiện tại</button>
+                  <button type="button" class="btn-ghost btn-sm h-6 px-2 text-[12px]" data-rs-action="set-now">Hiện tại</button>
                 </div>
                 <div class="studio-form-grid-2 mb-0">
                   <div>
@@ -332,7 +332,7 @@ export function renderReportStudioView({
           <!-- 2. Chọn Nhóm QC / Quảng cáo -->
           <details class="studio-accordion bg-white border border-stone-200 rounded-xl" open>
             <summary class="studio-accordion-summary">
-              <span class="text-[13px] font-semibold text-stone-950">2. Chọn Nhóm QC / Quảng cáo</span>
+              <span class="text-[14px] font-semibold text-slate-800">2. Chọn Nhóm QC / Quảng cáo</span>
               <span id="report-camp-selected-badge" class="status-tag num">${picker.selectedCount}/${picker.totalCount}</span>
             </summary>
             <div class="studio-accordion-body">
@@ -371,8 +371,8 @@ export function renderReportStudioView({
           <!-- 3. Nhận xét Admin -->
           <details class="studio-accordion bg-white border border-stone-200 rounded-xl" open>
             <summary class="studio-accordion-summary">
-              <span class="text-[13px] font-semibold text-stone-950">3. Nhận xét Admin</span>
-              <span class="text-[11px] text-stone-500">3 mục</span>
+              <span class="text-[14px] font-semibold text-slate-800">3. Nhận xét Admin</span>
+              <span class="text-[12px] text-stone-500">3 mục</span>
             </summary>
             <div class="studio-accordion-body">
               <div class="flex justify-end mb-2">
@@ -399,7 +399,7 @@ export function renderReportStudioView({
           <!-- 4. Giao diện & Tùy chọn trang in -->
           <details class="studio-accordion bg-white border border-stone-200 rounded-xl" open>
             <summary class="studio-accordion-summary">
-              <span class="text-[13px] font-semibold text-stone-950">4. Giao diện &amp; Tùy chọn trang in</span>
+              <span class="text-[14px] font-semibold text-slate-800">4. Giao diện &amp; Tùy chọn trang in</span>
             </summary>
             <div class="studio-accordion-body">
               <div class="form-group">
@@ -457,7 +457,7 @@ export function renderReportStudioView({
           <div class="pdf-toolbar-controls no-print">
             <div class="pdf-toolbar-meta">
               <span class="status-tag">Xem trước A4 trực tiếp</span>
-              <span id="preview-account-indicator" class="text-[12px] text-stone-500">
+              <span id="preview-account-indicator" class="text-[13px] text-stone-500">
                 ${linkedAcc ? `Tài khoản Ads: ${escapeHtml(linkedAcc.name)} (${escapeHtml(linkedAcc.id)})` : "Chưa nối tài khoản"}
               </span>
               <span id="preview-theme-badge" class="status-tag">${escapeHtml(themeLabel)}</span>

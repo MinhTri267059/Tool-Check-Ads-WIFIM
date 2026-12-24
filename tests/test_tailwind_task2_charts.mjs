@@ -132,7 +132,7 @@ function makeLongVnFixture() {
   };
 }
 
-test("Task 2.1: seline-theme sets axis label fontSize to 11 (micro tier) and legend textStyle fontSize to 12", () => {
+test("Task 2.1: seline-theme sets axis label fontSize to 12 and legend textStyle fontSize to 13", () => {
   const themed = applyBaseChartTheme(
     {
       legend: { top: 0, left: 0, data: ["Chi phí", "Tin nhắn"] },
@@ -146,11 +146,11 @@ test("Task 2.1: seline-theme sets axis label fontSize to 11 (micro tier) and leg
     "seline"
   );
 
-  assert.equal(themed.xAxis.axisLabel.fontSize, 11);
-  assert.equal(themed.yAxis[0].axisLabel.fontSize, 11);
-  assert.equal(themed.yAxis[1].axisLabel.fontSize, 11);
-  assert.equal(themed.yAxis[0].nameTextStyle.fontSize, 11);
-  assert.equal(themed.legend.textStyle.fontSize, 12);
+  assert.equal(themed.xAxis.axisLabel.fontSize, 12);
+  assert.equal(themed.yAxis[0].axisLabel.fontSize, 12);
+  assert.equal(themed.yAxis[1].axisLabel.fontSize, 12);
+  assert.equal(themed.yAxis[0].nameTextStyle.fontSize, 12);
+  assert.equal(themed.legend.textStyle.fontSize, 13);
 });
 
 test("Task 2.2: A2 combo and B1 multi-day combo align legend.left === 0 with grid.top >= 42 to prevent right yAxis.name collision", () => {

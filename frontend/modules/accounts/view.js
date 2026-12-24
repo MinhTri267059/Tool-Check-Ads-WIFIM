@@ -11,11 +11,11 @@ function renderAccountCardsHtml(accounts, projects, testingAccountIds = new Set(
   if (!accounts || accounts.length === 0) {
     return `
       <div class="empty-state-card col-span-full flex flex-col items-center text-center">
-        <div class="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-stone-200 bg-stone-50 text-stone-900 mb-3">
+        <div class="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-stone-200 bg-stone-50 text-slate-800 mb-3">
           ${icon("users", 22)}
         </div>
-        <h3 class="text-[14px] font-semibold text-stone-950">Kho tài khoản Ads đang trống (0 tài khoản)</h3>
-        <p class="text-[12px] text-stone-500 max-w-[520px] mt-1.5 mb-4">
+        <h3 class="text-[15px] font-semibold text-slate-800">Kho tài khoản Ads đang trống (0 tài khoản)</h3>
+        <p class="text-[13px] text-stone-500 max-w-[520px] mt-1.5 mb-4">
           Hãy thêm tài khoản Ads bằng chuỗi Cookie (<code>c_user=...; xs=...</code>) hoặc Access Token <code>EAAG</code>. Bạn có thể quản lý nhiều tài khoản độc lập trước khi tạo dự án.
         </p>
         <button type="button" class="btn-ghost" data-acc-action="open-add-account">
@@ -49,14 +49,14 @@ function renderAccountCardsHtml(accounts, projects, testingAccountIds = new Set(
                 `<button type="button" class="project-chip-btn" data-acc-action="open-project" data-project-id="${escapeHtml(p.id)}">${escapeHtml(p.name)}</button>`
             )
             .join("")
-        : `<span class="text-[12px] text-stone-500">Độc lập (Chưa nối dự án)</span>`;
+        : `<span class="text-[13px] text-stone-500">Độc lập (Chưa nối dự án)</span>`;
 
       return `
         <article class="flat-card shadowless account-card ${isExpired ? "account-card-expired" : ""}">
           <div class="account-card-top">
             <div class="min-w-0">
-              <div class="text-[12px] text-stone-500 num">${escapeHtml(acc.platform || "Meta Ads")} · ID: ${escapeHtml(acc.id)}</div>
-              <h3 class="text-[14px] font-semibold text-stone-950 truncate mt-0.5">${escapeHtml(acc.name)}</h3>
+              <div class="text-[13px] text-stone-500 num">${escapeHtml(acc.platform || "Meta Ads")} · ID: ${escapeHtml(acc.id)}</div>
+              <h3 class="text-[15px] font-semibold text-slate-800 truncate mt-0.5">${escapeHtml(acc.name)}</h3>
             </div>
             ${statusPillHtml}
           </div>
@@ -70,22 +70,22 @@ function renderAccountCardsHtml(accounts, projects, testingAccountIds = new Set(
 
           <div class="account-meta-strip">
             <div>
-              <div class="text-[12px] text-stone-500">Quyền &amp; tiền tệ</div>
+              <div class="text-[13px] text-stone-500">Quyền &amp; tiền tệ</div>
               <div class="account-meta-val">${escapeHtml(acc.role || "Quản trị viên")} · ${escapeHtml(acc.currency || "VND")}</div>
             </div>
             <div>
-              <div class="text-[12px] text-stone-500">Ngưỡng ngân sách / ngày</div>
+              <div class="text-[13px] text-stone-500">Ngưỡng ngân sách / ngày</div>
               <div class="account-meta-val num">${fmtVN(acc.dailyLimit)}đ</div>
             </div>
             <div>
-              <div class="text-[12px] text-stone-500">Cập nhật lần cuối</div>
+              <div class="text-[13px] text-stone-500">Cập nhật lần cuối</div>
               <div class="account-meta-val num">${escapeHtml(acc.lastChecked || "Vừa thêm")}</div>
             </div>
           </div>
 
           <div class="account-card-footer">
             <div class="account-linked-list">
-              <span class="text-[12px] text-stone-500">Dự án nối (${linkedProjects.length}):</span>
+              <span class="text-[13px] text-stone-500">Dự án nối (${linkedProjects.length}):</span>
               ${linkedHtml}
             </div>
             <div class="account-card-actions">
@@ -113,7 +113,7 @@ function renderProjectsMappingRowsHtml(projects, accounts) {
   if (!projects || projects.length === 0) {
     return `
       <tr>
-        <td colspan="7" class="text-center py-7 text-stone-500 text-[13px]">
+        <td colspan="7" class="text-center py-7 text-stone-500 text-[14px]">
           Chưa có dự án nào. Hãy thêm Tài khoản Ads vào kho rồi nhấn <strong>Tạo dự án mới</strong> để khởi tạo dự án.
         </td>
       </tr>
@@ -141,17 +141,17 @@ function renderProjectsMappingRowsHtml(projects, accounts) {
             <button type="button" class="project-chip-btn font-medium" data-acc-action="open-project" data-project-id="${escapeHtml(p.id)}">
               <span>${escapeHtml(p.name)}</span>
             </button>
-            <div class="text-[12px] text-stone-500 mt-0.5">${escapeHtml(p.reportTitle || "")}</div>
+            <div class="text-[13px] text-stone-500 mt-0.5">${escapeHtml(p.reportTitle || "")}</div>
           </td>
-          <td class="num text-[13px]">${escapeHtml(p.dateRange || "—")}</td>
+          <td class="num text-[14px]">${escapeHtml(p.dateRange || "—")}</td>
           <td>
             <select class="seline-select min-w-[210px]" data-acc-action="change-project-account" data-project-id="${escapeHtml(p.id)}" aria-label="Tài khoản Ads nối với ${escapeHtml(p.name)}">
               ${optionsHtml || `<option value="">-- Không có TK Ads --</option>`}
             </select>
           </td>
           <td>${authTag}</td>
-          <td class="text-right num text-[13px]">${fmtVN(totals.gmv)}đ</td>
-          <td class="text-right num text-[13px] font-semibold">${fmtVN(totals.spend)}đ</td>
+          <td class="text-right num text-[14px]">${fmtVN(totals.gmv)}đ</td>
+          <td class="text-right num text-[14px] font-semibold">${fmtVN(totals.spend)}đ</td>
           <td class="text-right">
             <div class="inline-flex items-center gap-1.5 flex-nowrap">
               <button type="button" class="btn-ghost btn-sm" data-acc-action="open-project" data-project-id="${escapeHtml(p.id)}">
@@ -180,8 +180,8 @@ export function renderAccountsView({
     <div class="accounts-module flex flex-col gap-5">
       <div class="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 class="text-[18px] font-semibold text-stone-950 leading-tight">Tài khoản Ads &amp; Dự án</h1>
-          <p class="text-[12px] text-stone-500 mt-1">
+          <h1 class="text-[20px] font-semibold text-slate-800 leading-tight">Tài khoản Ads &amp; Dự án</h1>
+          <p class="text-[13px] text-stone-500 mt-1">
             Quản lý kho tài khoản Meta Ads độc lập (Cookie hoặc Token EAAG) và liên kết từng dự án khách hàng với tài khoản tương ứng.
           </p>
         </div>
@@ -198,7 +198,7 @@ export function renderAccountsView({
       <!-- 1. Kho Tài khoản Ads -->
       <section class="flex flex-col gap-3">
         <div class="flex items-center justify-between gap-3 flex-wrap">
-          <h2 class="text-[14px] font-semibold text-stone-950">Kho Tài khoản Quảng cáo (${accounts.length})</h2>
+          <h2 class="text-[15px] font-semibold text-slate-800">Kho Tài khoản Quảng cáo (${accounts.length})</h2>
           <button type="button" class="btn-ghost btn-sm" data-acc-action="open-add-account">
             <span>Thêm tài khoản</span>
           </button>
@@ -212,8 +212,8 @@ export function renderAccountsView({
       <section class="flat-card shadowless">
         <div class="accounts-table-header">
           <div>
-            <h2 class="text-[14px] font-semibold text-stone-950">Danh sách Dự án &amp; Liên kết Tài khoản (${projects.length})</h2>
-            <p class="text-[12px] text-stone-500 mt-0.5">Chọn nhanh tài khoản Ads đang kết nối cho từng dự án khách hàng.</p>
+            <h2 class="text-[15px] font-semibold text-slate-800">Danh sách Dự án &amp; Liên kết Tài khoản (${projects.length})</h2>
+            <p class="text-[13px] text-stone-500 mt-0.5">Chọn nhanh tài khoản Ads đang kết nối cho từng dự án khách hàng.</p>
           </div>
           <button type="button" class="btn-ghost btn-sm" data-acc-action="open-add-project">
             <span>Thêm dự án</span>
@@ -244,8 +244,8 @@ export function renderAccountsView({
       <details class="flat-card shadowless accounts-guide-details">
         <summary class="accounts-guide-summary">
           <div>
-            <h2 class="text-[14px] font-semibold text-stone-950">Hướng dẫn 3 bước lấy Cookie / Token EAAG &amp; Tạo Dự án</h2>
-            <p class="text-[12px] text-stone-500 mt-0.5">Cẩm nang kết nối tài khoản Meta Ads an toàn ở chế độ Read-Only.</p>
+            <h2 class="text-[15px] font-semibold text-slate-800">Hướng dẫn 3 bước lấy Cookie / Token EAAG &amp; Tạo Dự án</h2>
+            <p class="text-[13px] text-stone-500 mt-0.5">Cẩm nang kết nối tài khoản Meta Ads an toàn ở chế độ Read-Only.</p>
           </div>
           <span class="status-tag">Mở / Thu gọn</span>
         </summary>
@@ -254,9 +254,9 @@ export function renderAccountsView({
           <div class="guide-step-card">
             <div class="flex items-center gap-2">
               <span class="step-number-badge">1</span>
-              <strong class="text-[13px] font-semibold text-stone-950">Lấy Cookie &amp; ID Tài khoản Ads</strong>
+              <strong class="text-[14px] font-semibold text-slate-800">Lấy Cookie &amp; ID Tài khoản Ads</strong>
             </div>
-            <p class="text-[12px] text-stone-500 mt-1.5">Trong trình duyệt đang mở <strong>adsmanager.facebook.com</strong>:</p>
+            <p class="text-[13px] text-stone-500 mt-1.5">Trong trình duyệt đang mở <strong>adsmanager.facebook.com</strong>:</p>
             <ol class="accounts-guide-ol mt-2">
               <li>Nhấn <strong>F12</strong>, chọn tab <strong>Network (Mạng)</strong> rồi nhấn <strong>F5</strong>.</li>
               <li>Bấm dòng đầu tiên <code>accounts?act=86388990...</code> để lấy dãy số sau <code>act=</code>.</li>
@@ -269,9 +269,9 @@ export function renderAccountsView({
           <div class="guide-step-card">
             <div class="flex items-center gap-2">
               <span class="step-number-badge">2</span>
-              <strong class="text-[13px] font-semibold text-stone-950">Thêm tài khoản vào kho</strong>
+              <strong class="text-[14px] font-semibold text-slate-800">Thêm tài khoản vào kho</strong>
             </div>
-            <p class="text-[12px] text-stone-500 mt-1.5">Lưu trữ độc lập nhiều tài khoản Meta Ads trước khi gắn vào dự án:</p>
+            <p class="text-[13px] text-stone-500 mt-1.5">Lưu trữ độc lập nhiều tài khoản Meta Ads trước khi gắn vào dự án:</p>
             <ol class="accounts-guide-ol mt-2">
               <li>Nhấn <strong>Thêm Tài khoản Ads</strong> trên thanh công cụ hoặc phía trên.</li>
               <li>Dán <strong>ID Tài khoản</strong> (<code>act_...</code>) và đặt tên gợi nhớ dễ phân biệt.</li>
@@ -283,9 +283,9 @@ export function renderAccountsView({
           <div class="guide-step-card">
             <div class="flex items-center gap-2">
               <span class="step-number-badge">3</span>
-              <strong class="text-[13px] font-semibold text-stone-950">Tạo Dự án &amp; Quét số liệu</strong>
+              <strong class="text-[14px] font-semibold text-slate-800">Tạo Dự án &amp; Quét số liệu</strong>
             </div>
-            <p class="text-[12px] text-stone-500 mt-1.5">Mỗi dự án khách hàng nối cố định với 1 tài khoản Ads:</p>
+            <p class="text-[13px] text-stone-500 mt-1.5">Mỗi dự án khách hàng nối cố định với 1 tài khoản Ads:</p>
             <ol class="accounts-guide-ol mt-2">
               <li>Nhấn <strong>Tạo dự án mới</strong> và chọn Tài khoản Ads tương ứng.</li>
               <li>Mở dự án để chọn kỳ phân tích và nhấn <strong>Cập nhật số liệu</strong>.</li>

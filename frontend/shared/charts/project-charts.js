@@ -106,7 +106,7 @@ export function buildProjectDailyComboOption(
     return {
       mode: "daily",
       option: {
-        grid: { top: 44, right: 54, bottom: 28, left: 54, containLabel: false },
+        grid: { top: 62, right: 54, bottom: 28, left: 54, containLabel: false },
         legend: {
           top: 0,
           left: 0,
@@ -134,11 +134,13 @@ export function buildProjectDailyComboOption(
           {
             type: "value",
             name: "Chi phí",
+            nameGap: 14,
             axisLabel: { formatter: (v) => fmtCompactVN(v) }
           },
           {
             type: "value",
             name: rightName,
+            nameGap: 14,
             splitLine: { show: false },
             axisLabel: {
               formatter:
@@ -289,7 +291,8 @@ export function buildProjectDailyComboOption(
         {
           name: "Kỳ này",
           type: "bar",
-          barMaxWidth: 26,
+          barMaxWidth: 24,
+          barGap: "36%",
           itemStyle: {
             color: accentColor,
             borderRadius: [4, 4, 0, 0]
@@ -505,7 +508,7 @@ export function buildProjectFunnelAndFrequency(totals = {}, { palette = "seline"
         ]
       : [
           SELINE_COLORS.soot,
-          SELINE_COLORS.warmGray,
+          SELINE_COLORS.indigo,
           SELINE_COLORS.ok,
           SELINE_COLORS.cyan
         ];
@@ -582,10 +585,10 @@ export function buildProjectFunnelAndFrequency(totals = {}, { palette = "seline"
             {
               name: "Phễu chuyển đổi",
               type: "funnel",
-              left: "8%",
-              top: 16,
-              bottom: 16,
-              width: "66%",
+              left: "2%",
+              top: 14,
+              bottom: 14,
+              width: "36%",
               min: 0,
               max: Math.max(impressions, reach, engagement, messages, 1),
               minSize: "24%",
@@ -601,14 +604,15 @@ export function buildProjectFunnelAndFrequency(totals = {}, { palette = "seline"
                 position: "right",
                 fontFamily: CHART_FONT_FAMILY,
                 color: SELINE_COLORS.ink,
-                fontSize: 11.5,
+                fontSize: 11,
+                overflow: "truncate",
                 formatter: (params) => {
                   const d = params?.data || {};
                   return `${d.name}: ${fmtVN(d.value || 0)} (${d.rateText || ""})`;
                 }
               },
               labelLine: {
-                length: 12,
+                length: 6,
                 lineStyle: { color: SELINE_COLORS.stoneMuted, width: 1 }
               },
               data: funnelData
