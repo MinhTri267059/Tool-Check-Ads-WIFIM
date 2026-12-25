@@ -485,22 +485,16 @@
   background: #f5f6f7;
   color: #4b4f56;
   font-weight: 600;
-  padding: 5px 4px;
+  padding: 6px 4px;
   border-bottom: 1px solid #dadde1;
   border-right: 1px solid #ebedf0;
-  text-align: right;
+  text-align: center;
   white-space: normal;
-  vertical-align: bottom;
+  vertical-align: middle;
 }
 
 .meta-table th:nth-child(1) {
-  text-align: center;
   width: 28px;
-}
-
-.meta-table th:nth-child(2),
-.meta-table th:nth-child(3) {
-  text-align: left;
 }
 
 .meta-table td {
