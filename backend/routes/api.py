@@ -68,6 +68,101 @@ def handle_api_post(path_and_query: str, body: dict) -> tuple[int, dict[str, str
             },
         )
 
+    if path == "/api/cache-window":
+        raw_pids = body.get("projectIds")
+        project_ids = (
+            [str(x).strip() for x in raw_pids if str(x).strip()]
+            if isinstance(raw_pids, list)
+            else None
+        )
+        start_date = str(body.get("startDate") or "").strip()
+        end_date = str(body.get("endDate") or "").strip()
+        cmp_start = str(body.get("compareStartDate") or "").strip()
+        cmp_end = str(body.get("compareEndDate") or "").strip()
+        today_iso = str(body.get("todayIso") or "").strip()
+        if not start_date or not end_date:
+            return _json_response(
+                400,
+                {"ok": False, "error": "Thiếu startDate hoặc endDate."},
+            )
+        win_res = db.query_projects_cache_window(
+            project_ids,
+            start_date,
+            end_date,
+            cmp_start=cmp_start,
+            cmp_end=cmp_end,
+            today_iso=today_iso,
+        )
+        projects_map = win_res.get("projects") or {}
+        return _json_response(
+            200,
+            {
+                "ok": True,
+                "projects": projects_map,
+                "projectsById": projects_map,
+                "compareStartDate": win_res.get("compareStartDate", cmp_start),
+                "compareEndDate": win_res.get("compareEndDate", cmp_end),
+            },
+        )
+
+    if path == "/api/sync-chunk":
+        project_id = str(body.get("projectId") or "").strip()
+        raw_acc_id = str(body.get("accountId") or "").strip()
+        act_id = meta_ads.normalize_act_id(raw_acc_id)
+        cookie_str = str(body.get("cookie") or "")
+        token_str = str(body.get("accessToken") or "")
+        chunk_start = str(body.get("chunkStart") or "").strip()
+        chunk_end = str(body.get("chunkEnd") or "").strip()
+        include_meta = bool(body.get("includeMetadata", True))
+        today_iso = str(body.get("todayIso") or "").strip()
+        if not act_id or not chunk_start or not chunk_end:
+            return _json_response(
+                400,
+                {"ok": False, "error": "Thiếu accountId, chunkStart hoặc chunkEnd."},
+            )
+        chunk_res = meta_ads.fetch_meta_chunk_data(
+            act_id,
+            cookie_str,
+            token_str,
+            chunk_start,
+            chunk_end,
+            include_metadata=include_meta,
+        )
+        if not chunk_res.get("ok"):
+            return _json_response(200, chunk_res)
+
+        db_acc_id = raw_acc_id or act_id
+        if project_id:
+            with db.get_connection() as conn:
+                p_row = conn.execute(
+                    "SELECT account_id FROM projects WHERE project_id = ?",
+                    (project_id,),
+                ).fetchone()
+                if p_row and p_row["account_id"]:
+                    db_acc_id = str(p_row["account_id"])
+
+        save_res = db.save_synced_chunk_to_db(
+            project_id,
+            db_acc_id,
+            chunk_start,
+            chunk_end,
+            chunk_res.get("campaignsMeta"),
+            chunk_res.get("dailyMetrics"),
+            today_iso=today_iso,
+        )
+        return _json_response(
+            200,
+            {
+                "ok": True,
+                "chunkStart": chunk_start,
+                "chunkEnd": chunk_end,
+                "savedDays": save_res["savedDays"],
+                "dailyRowCount": save_res["dailyRowCount"],
+                "refreshedToken": chunk_res.get("refreshedToken", ""),
+                "dbStats": db.get_db_stats(),
+            },
+        )
+
     if path == "/api/sync-account":
         project_id = body.get("projectId", "")
         act_id = meta_ads.normalize_act_id(body.get("accountId", ""))
@@ -153,6 +248,34 @@ def handle_api_post(path_and_query: str, body: dict) -> tuple[int, dict[str, str
             "message": live_note,
         }
         return _json_response(200, result)
+
+    if path == "/api/export-pdf":
+        sheet_html = str(body.get("sheetHtml") or "").strip()
+        if not sheet_html:
+            return _json_response(400, {"ok": False, "error": "Thiếu nội dung HTML báo cáo A4."})
+        pdf_name, pdf_bytes = pdf_zip.build_single_pdf_bytes({
+            "projectName": body.get("projectName") or "DU_AN",
+            "reportTitle": body.get("reportTitle") or "Báo cáo Facebook Ads",
+            "startDate": body.get("startDate") or "",
+            "endDate": body.get("endDate") or "",
+            "sheetHtml": sheet_html,
+        })
+        if not pdf_bytes or not pdf_name:
+            return _json_response(
+                422,
+                {
+                    "ok": False,
+                    "fallbackPrint": True,
+                    "error": "Máy chưa có trình duyệt Edge/Chrome để xuất file PDF trực tiếp; dùng hộp thoại In để lưu PDF.",
+                },
+            )
+        headers = {
+            "Content-Type": "application/pdf",
+            "Content-Disposition": f'attachment; filename="{pdf_name}"',
+            "X-Export-Filename": pdf_name,
+            "Content-Length": str(len(pdf_bytes)),
+        }
+        return 200, headers, pdf_bytes
 
     if path == "/api/export-batch-zip":
         batch_name = body.get("batchName") or "BAO_CAO_HANG_LOAT"

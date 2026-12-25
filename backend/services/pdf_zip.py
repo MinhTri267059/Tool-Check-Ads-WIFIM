@@ -174,6 +174,21 @@ def render_single_report_file(
     return f"{base_name}.html", html_doc.encode("utf-8"), "html"
 
 
+def build_single_pdf_bytes(item: dict, repo_root: str = REPO_ROOT) -> tuple[str | None, bytes | None]:
+    """Render a single A4 report sheet directly to PDF bytes via local headless Chrome/Edge."""
+    chrome_bin = find_chrome_binary()
+    if not chrome_bin:
+        return None, None
+
+    css_text = load_bundled_print_css(repo_root)
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        fname, fbytes, kind = render_single_report_file(1, item or {}, css_text, chrome_bin, tmp_dir)
+        if kind == "pdf" and fbytes:
+            clean_name = fname[3:] if fname.startswith("01_") else fname
+            return clean_name, fbytes
+    return None, None
+
+
 def build_batch_zip_bytes(batch_name: str, items: list[dict]) -> bytes:
     css_text = load_bundled_print_css(REPO_ROOT)
     chrome_bin = find_chrome_binary()

@@ -12,6 +12,11 @@ import {
   fmtVN,
   formatDateTimeRangeLabel
 } from "../../core/format.js";
+import { store } from "../../core/store.js";
+import {
+  buildCacheCoverageBannerHtml,
+  summarizeCoverageAcrossProjects
+} from "../../shared/cache-banner.js";
 import {
   computeTotalsFromAdGroups,
   getAdItemAdSetKey,
@@ -397,7 +402,7 @@ function getFatigueBadge(b3Result) {
   return `<span class="status-tag paused"><span class="status-dot" aria-hidden="true"></span><span>${escapeHtml(label)}</span></span>`;
 }
 
-function renderChartsGridHtml({ b1Mode, b1Metric, b2Level, b3Result, b4Result }) {
+function renderChartsGridHtml({ b1Mode, b1Metric, b1GranularityLabel = "", b2Level, b3Result, b4Result }) {
   const b1Title =
     b1Mode === "single_day_compare"
       ? "So sánh 1 ngày: Kỳ này vs Kỳ đối chiếu"
@@ -409,12 +414,15 @@ function renderChartsGridHtml({ b1Mode, b1Metric, b2Level, b3Result, b4Result })
 
   const b1RightControl =
     b1Mode === "single_day_compare"
-      ? `<span class="status-tag">Chế độ 1 ngày</span>`
+      ? `<span class="status-tag">${escapeHtml(b1GranularityLabel || "Chế độ 1 ngày")}</span>`
       : `
-        <div class="tab-pill-group" role="group" aria-label="Chỉ số đường trục phải">
-          <button type="button" class="tab-pill sm ${b1Metric === "messages" ? "active" : ""}" data-pd-b1-metric="messages">Tin nhắn</button>
-          <button type="button" class="tab-pill sm ${b1Metric === "cpr" ? "active" : ""}" data-pd-b1-metric="cpr">CP/KQ</button>
-          <button type="button" class="tab-pill sm ${b1Metric === "cpc" ? "active" : ""}" data-pd-b1-metric="cpc">CPC</button>
+        <div class="flex items-center gap-2 flex-wrap">
+          ${b1GranularityLabel ? `<span class="status-tag">${escapeHtml(b1GranularityLabel)}</span>` : ""}
+          <div class="tab-pill-group" role="group" aria-label="Chỉ số đường trục phải">
+            <button type="button" class="tab-pill sm ${b1Metric === "messages" ? "active" : ""}" data-pd-b1-metric="messages">Tin nhắn</button>
+            <button type="button" class="tab-pill sm ${b1Metric === "cpr" ? "active" : ""}" data-pd-b1-metric="cpr">CP/KQ</button>
+            <button type="button" class="tab-pill sm ${b1Metric === "cpc" ? "active" : ""}" data-pd-b1-metric="cpc">CPC</button>
+          </div>
         </div>
       `;
 
@@ -980,6 +988,7 @@ export function renderProjectDetailView({
   bottomTab = "campaigns",
   b1Mode = "daily",
   b1Metric = "messages",
+  b1GranularityLabel = "",
   b2Level = "adset",
   b3Result = { frequency: 0, fatigueLevel: "empty", fatigueLabel: "Chưa có dữ liệu tiếp cận" },
   b4Result = { hasComparison: false }
@@ -992,21 +1001,39 @@ export function renderProjectDetailView({
     `;
   }
 
+  const f = store.getDashboardFilter();
+  const windowCacheState = store.getWindowCacheState();
+  const effStart = f.startDate || project.startDate || "";
+  const effEnd = f.endDate || project.endDate || "";
+  const effectiveProject =
+    !project.cacheCoverage &&
+    windowCacheState?.projectsById?.[project.id] &&
+    windowCacheState.startDate === effStart &&
+    windowCacheState.endDate === effEnd
+      ? store.resolveProjectForWindow(project, effStart, effEnd)
+      : project;
+
   const onlyActive = activityFilter === "active_only";
-  const summary = computeProjectComparisonSummary(project, { onlyActive });
+  const summary = computeProjectComparisonSummary(effectiveProject, { onlyActive });
   const frequency =
     summary.totals.reach > 0
       ? Number((summary.totals.impressions / summary.totals.reach).toFixed(2))
       : 0;
+  const coverageSummary = summarizeCoverageAcrossProjects([effectiveProject], windowCacheState);
+  const cacheBannerHtml = buildCacheCoverageBannerHtml(
+    coverageSummary,
+    windowCacheState?.syncProgress || null
+  );
 
   return `
     <div class="pd-module">
-      ${renderHeaderHtml({ project, projects, linkedAccount })}
-      ${renderActivityStripHtml({ project, activityFilter })}
+      ${renderHeaderHtml({ project: effectiveProject, projects, linkedAccount })}
+      ${renderActivityStripHtml({ project: effectiveProject, activityFilter })}
+      ${cacheBannerHtml}
       ${renderKpiGridHtml(summary, frequency)}
-      ${renderChartsGridHtml({ b1Mode, b1Metric, b2Level, b3Result, b4Result })}
+      ${renderChartsGridHtml({ b1Mode, b1Metric, b1GranularityLabel, b2Level, b3Result, b4Result })}
       ${renderTableCardHtml({
-        project,
+        project: effectiveProject,
         activityFilter,
         tableMode,
         searchQuery,
@@ -1015,7 +1042,7 @@ export function renderProjectDetailView({
         expandedAdSets,
         colMenuOpen
       })}
-      ${renderBottomTabbedCardHtml({ project, syncLogs, activityFilter, bottomTab })}
+      ${renderBottomTabbedCardHtml({ project: effectiveProject, syncLogs, activityFilter, bottomTab })}
     </div>
   `;
 }

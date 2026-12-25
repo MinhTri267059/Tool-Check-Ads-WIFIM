@@ -18,6 +18,7 @@ import {
   CLASSIC_PDF_COLORS,
   SELINE_COLORS
 } from "./seline-theme.js";
+import { bucketDailyRows, getGranularityBadgeLabel } from "./date-bucketing.js";
 
 function truncateLabel(text, maxLen = 26) {
   const s = String(text || "").trim();
@@ -73,15 +74,25 @@ function groupDailyRowsByDate(dailyMetrics = []) {
  */
 export function buildProjectDailyComboOption(
   project,
-  { metric = "messages", onlyActive = true, palette = "seline" } = {}
+  {
+    metric = "messages",
+    onlyActive = true,
+    palette = "seline",
+    startDate = "",
+    endDate = "",
+    maxFillEndDate = ""
+  } = {}
 ) {
   const accentColor =
     palette === "classic" ? CLASSIC_PDF_COLORS.primary : SELINE_COLORS.cyan;
   const effectiveMetric =
     metric === "cpr" || metric === "cpc" ? metric : "messages";
-  const dailyList = groupDailyRowsByDate(project?.dailyMetrics || []);
+  const { granularity, granularityLabel, buckets } = bucketDailyRows(
+    project?.dailyMetrics || [],
+    { startDate, endDate, maxFillEndDate }
+  );
 
-  if (dailyList.length > 1) {
+  if (buckets.length > 1) {
     const rightName =
       effectiveMetric === "cpr"
         ? "CP/KQ"
@@ -89,22 +100,24 @@ export function buildProjectDailyComboOption(
         ? "CPC"
         : "Tin nhắn";
 
-    const lineValues = dailyList.map((d) => {
+    const lineValues = buckets.map((b) => {
       if (effectiveMetric === "cpr") {
-        return d.messages > 0 ? Math.round(d.spend / d.messages) : 0;
+        return b.messages > 0 ? Math.round(b.spend / b.messages) : 0;
       }
       if (effectiveMetric === "cpc") {
-        return d.clicks > 0
-          ? Math.round(d.spend / d.clicks)
-          : d.engagement > 0
-          ? Math.round(d.spend / d.engagement)
+        return b.clicks > 0
+          ? Math.round(b.spend / b.clicks)
+          : b.engagement > 0
+          ? Math.round(b.spend / b.engagement)
           : 0;
       }
-      return d.messages;
+      return b.messages;
     });
 
     return {
       mode: "daily",
+      granularity,
+      granularityLabel,
       option: {
         grid: { top: 62, right: 54, bottom: 28, left: 54, containLabel: false },
         legend: {
@@ -118,8 +131,11 @@ export function buildProjectDailyComboOption(
             const list = Array.isArray(params) ? params : [params];
             const d = list[0]?.data || {};
             const cpr = d.messages > 0 ? Math.round(d.spend / d.messages) : 0;
+            const header =
+              d.tooltipTitle ||
+              (d.isoDate ? `Ngày ${formatIsoToVNDate(d.isoDate)}` : list[0]?.name || "");
             return [
-              `<div style="font-weight:600;margin-bottom:4px;">Ngày ${escapeHtml(d.isoDate ? formatIsoToVNDate(d.isoDate) : list[0]?.name || "")}</div>`,
+              `<div style="font-weight:600;margin-bottom:4px;">${escapeHtml(header)}</div>`,
               `<div>Chi phí: <b>${fmtCurrency(d.spend || 0)}</b></div>`,
               `<div>Tin nhắn: <b>${fmtVN(d.messages || 0)}</b></div>`,
               `<div>CP/KQ: <b>${cpr > 0 ? fmtCurrency(cpr) : "—"}</b></div>`
@@ -128,7 +144,7 @@ export function buildProjectDailyComboOption(
         },
         xAxis: {
           type: "category",
-          data: dailyList.map((d) => d.dateLabel)
+          data: buckets.map((b) => b.label)
         },
         yAxis: [
           {
@@ -160,11 +176,12 @@ export function buildProjectDailyComboOption(
               color: SELINE_COLORS.soot,
               borderRadius: [3, 3, 0, 0]
             },
-            data: dailyList.map((d) => ({
-              value: d.spend,
-              isoDate: d.isoDate,
-              spend: d.spend,
-              messages: d.messages
+            data: buckets.map((b) => ({
+              value: b.spend,
+              isoDate: b.isoDate,
+              tooltipTitle: b.tooltipTitle,
+              spend: b.spend,
+              messages: b.messages
             }))
           },
           {
@@ -176,11 +193,12 @@ export function buildProjectDailyComboOption(
             symbolSize: 6,
             itemStyle: { color: accentColor },
             lineStyle: { color: accentColor, width: 2.5 },
-            data: dailyList.map((d, idx) => ({
+            data: buckets.map((b, idx) => ({
               value: lineValues[idx],
-              isoDate: d.isoDate,
-              spend: d.spend,
-              messages: d.messages
+              isoDate: b.isoDate,
+              tooltipTitle: b.tooltipTitle,
+              spend: b.spend,
+              messages: b.messages
             }))
           }
         ]
@@ -255,6 +273,8 @@ export function buildProjectDailyComboOption(
 
   return {
     mode: "single_day_compare",
+    granularity: "single_day",
+    granularityLabel: getGranularityBadgeLabel("single_day"),
     option: {
       grid: { top: 44, right: 16, bottom: 28, left: 42, containLabel: false },
       legend: {

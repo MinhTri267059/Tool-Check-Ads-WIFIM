@@ -133,6 +133,7 @@ function renderPrintedReportsTab(reports = [], searchQuery = "") {
           <td class="text-right">
             <div class="history-row-actions">
               <button type="button" class="btn-ghost btn-sm" data-history-action="preview-report" data-report-id="${escapeHtml(rep.id)}">Xem A4</button>
+              <button type="button" class="btn-ghost btn-sm" data-history-action="download-report" data-report-id="${escapeHtml(rep.id)}" title="Tải thẳng file PDF">Tải PDF</button>
               <button type="button" class="btn-ghost btn-sm" data-history-action="print-report" data-report-id="${escapeHtml(rep.id)}" title="In nhanh báo cáo này">In lại</button>
               <button type="button" class="btn-ghost btn-sm" data-history-action="open-in-reports" data-report-id="${escapeHtml(rep.id)}">Mở Studio</button>
             </div>

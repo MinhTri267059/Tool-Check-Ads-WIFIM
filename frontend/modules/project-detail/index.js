@@ -4,6 +4,7 @@
  * and Unified Tabbed Campaign Rollup / Sync Logs Card.
  */
 
+import { getLocalIsoDate } from "../../core/format.js";
 import {
   openAddAdGroupModal,
   openAddDailyModal,
@@ -51,6 +52,7 @@ let chartInstances = {
 };
 
 let lastStateRef = null;
+let lastWindowCacheRef = null;
 let lastFilterKey = "";
 
 const viewState = {
@@ -93,7 +95,7 @@ function getActiveProjectAndContext() {
   if (!rawProject) return null;
 
   const f = store.getDashboardFilter();
-  const project = store.sliceProjectForWindow(rawProject, f.startDate, f.endDate);
+  const project = store.resolveProjectForWindow(rawProject, f.startDate, f.endDate);
   const linkedAccount = (state.accounts || []).find((a) => a.id === rawProject.accountId) || null;
 
   return {
@@ -113,10 +115,14 @@ function buildDiagnosticChartConfigs(project) {
   const onlyActive = viewState.activityFilter === "active_only";
   const summary = computeProjectComparisonSummary(project, { onlyActive });
 
+  const f = store.getDashboardFilter();
   const b1 = buildProjectDailyComboOption(project, {
     metric: viewState.b1Metric,
     onlyActive,
-    palette: "seline"
+    palette: "seline",
+    startDate: f.startDate || project.startDate || "",
+    endDate: f.endDate || project.endDate || "",
+    maxFillEndDate: getLocalIsoDate()
   });
   const b2 = buildProjectContributionOption(project.adGroups || [], {
     level: viewState.b2Level,
@@ -162,6 +168,7 @@ function renderFull() {
 
   const { state, project, linkedAccount } = ctxData;
   lastStateRef = state;
+  lastWindowCacheRef = store.getWindowCacheState();
   lastFilterKey = getFilterKey();
 
   const chartConfigs = buildDiagnosticChartConfigs(project);
@@ -182,6 +189,7 @@ function renderFull() {
     bottomTab: viewState.bottomTab,
     b1Mode: chartConfigs.b1.mode,
     b1Metric: viewState.b1Metric,
+    b1GranularityLabel: chartConfigs.b1.granularityLabel,
     b2Level: viewState.b2Level,
     b3Result: chartConfigs.b3,
     b4Result: chartConfigs.b4
@@ -265,10 +273,14 @@ function updateB1ChartOnly() {
   const ctxData = getActiveProjectAndContext();
   if (!ctxData) return;
 
+  const f = store.getDashboardFilter();
   const b1 = buildProjectDailyComboOption(ctxData.project, {
     metric: viewState.b1Metric,
     onlyActive: viewState.activityFilter === "active_only",
-    palette: "seline"
+    palette: "seline",
+    startDate: f.startDate || ctxData.project.startDate || "",
+    endDate: f.endDate || ctxData.project.endDate || "",
+    maxFillEndDate: getLocalIsoDate()
   });
 
   const titleEl = mountedEl.querySelector("#pd-b1-title");
@@ -636,7 +648,12 @@ export default {
 
     unsubscribe = store.subscribe((nextState) => {
       const nextFilterKey = getFilterKey();
-      if (nextState === lastStateRef && nextFilterKey === lastFilterKey) {
+      const nextWindowCache = store.getWindowCacheState();
+      if (
+        nextState === lastStateRef &&
+        nextWindowCache === lastWindowCacheRef &&
+        nextFilterKey === lastFilterKey
+      ) {
         return;
       }
       renderFull();
@@ -692,6 +709,7 @@ export default {
     changeHandler = null;
     inputHandler = null;
     lastStateRef = null;
+    lastWindowCacheRef = null;
     lastFilterKey = "";
     viewState.colMenuOpen = false;
   }

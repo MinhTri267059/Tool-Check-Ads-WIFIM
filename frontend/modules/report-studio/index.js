@@ -2,6 +2,7 @@
  * Route Module: /reports — Report Studio (Single A4 PDF Editor, 3-Tier Picker, Admin Eval, Dual PDF Themes & Charts).
  */
 
+import { exportSinglePdf, triggerBlobDownload } from "../../core/api.js";
 import {
   formatDateTimeRangeLabel,
   getLocalIsoDate
@@ -399,6 +400,23 @@ async function handleSaveDraft() {
   showToast("Đã lưu & cập nhật lại bản nháp báo cáo.", "ok");
 }
 
+async function downloadDirectPdfForProject(project, sheetHtml) {
+  if (!project || !sheetHtml) return { ok: false };
+  try {
+    const { blob, filename } = await exportSinglePdf({
+      projectName: project.name || "DU_AN",
+      reportTitle: project.reportTitle || project.name || "Báo cáo Facebook Ads",
+      startDate: project.startDate || "",
+      endDate: project.endDate || "",
+      sheetHtml
+    });
+    triggerBlobDownload(blob, filename);
+    return { ok: true, filename };
+  } catch (err) {
+    return { ok: false, error: err?.message || "Lỗi tải PDF", fallbackPrint: Boolean(err?.fallbackPrint) };
+  }
+}
+
 function handleOpenApproveExportModal() {
   const project = flushEditorInputsToStore({ draftStatus: "Đang sửa nháp" });
   if (!project) {
@@ -417,17 +435,24 @@ function handleOpenApproveExportModal() {
     html: summaryAndSheetHtml,
     actions: [
       {
-        label: "Xác nhận Duyệt & In PDF",
+        label: "In hộp thoại (Ctrl+P)",
+        className: "btn-ghost btn-sm",
+        onClick: async ({ close }) => {
+          await confirmAndExportPdf(close, { mode: "print" });
+        }
+      },
+      {
+        label: "Xác nhận Duyệt & Tải PDF",
         className: "btn-primary btn-sm",
         onClick: async ({ close }) => {
-          await confirmAndExportPdf(close);
+          await confirmAndExportPdf(close, { mode: "download" });
         }
       }
     ]
   });
 }
 
-async function confirmAndExportPdf(closeModalFn) {
+async function confirmAndExportPdf(closeModalFn, { mode = "download" } = {}) {
   const latestProj = getActiveProject();
   if (!latestProj) return;
 
@@ -446,6 +471,8 @@ async function confirmAndExportPdf(closeModalFn) {
     projectName: latestProj.name,
     reportTitle: latestProj.reportTitle,
     dateRange: latestProj.dateRange,
+    startDate: latestProj.startDate || "",
+    endDate: latestProj.endDate || "",
     reportDate: latestProj.reportDate || getLocalIsoDate(now),
     reportTime: latestProj.reportTime || getLocalTimeHM(now),
     vatNote: latestProj.vatNote,
@@ -494,15 +521,44 @@ async function confirmAndExportPdf(closeModalFn) {
   const pill = mountedEl?.querySelector("#draft-status-pill");
   if (pill) pill.textContent = "Đã duyệt OK";
 
+  const sheetHtml = renderPdfPreviewHtml(latestProj, state.accounts || [], uiState);
   if (typeof closeModalFn === "function") closeModalFn();
   await store.persist(true);
-  showToast(`Đã duyệt lưu hồ sơ báo cáo "${latestProj.name}" vào Lịch sử.`, "ok");
+
+  if (mode === "download") {
+    showToast(`Đang tạo file PDF cho "${latestProj.name}"...`, "info");
+    const dlRes = await downloadDirectPdfForProject(latestProj, sheetHtml);
+    if (dlRes.ok) {
+      showToast(`Đã duyệt lưu Lịch sử & tải thẳng file ${dlRes.filename}`, "ok");
+      return;
+    }
+    showToast(dlRes.error || "Chuyển sang hộp thoại In để lưu PDF.", "warn");
+  } else {
+    showToast(`Đã duyệt lưu hồ sơ báo cáo "${latestProj.name}" vào Lịch sử.`, "ok");
+  }
 
   setTimeout(() => {
     if (typeof window !== "undefined" && typeof window.print === "function") {
       window.print();
     }
   }, 180);
+}
+
+async function handleDownloadPdfOnly() {
+  const project = flushEditorInputsToStore({ draftStatus: getActiveProject()?.DraftStatus || "Đang sửa nháp" });
+  if (!project) return;
+  const accounts = store.getState().accounts || [];
+  const sheetHtml = renderPdfPreviewHtml(project, accounts, uiState);
+  showToast(`Đang tạo file PDF cho "${project.name}"...`, "info");
+  const dlRes = await downloadDirectPdfForProject(project, sheetHtml);
+  if (dlRes.ok) {
+    showToast(`Đã tải xuống ${dlRes.filename}`, "ok");
+    return;
+  }
+  showToast(dlRes.error || "Không tạo được PDF trực tiếp; mở hộp thoại In (Ctrl+P).", "warn");
+  if (dlRes.fallbackPrint && typeof window !== "undefined" && typeof window.print === "function") {
+    window.print();
+  }
 }
 
 function setPdfTheme(nextTheme) {
@@ -550,6 +606,9 @@ function wireEvents(outletEl) {
         break;
       case "approve-export":
         handleOpenApproveExportModal();
+        break;
+      case "download-pdf":
+        handleDownloadPdfOnly();
         break;
       case "quick-print":
         if (typeof window !== "undefined" && typeof window.print === "function") {

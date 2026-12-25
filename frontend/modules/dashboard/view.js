@@ -11,9 +11,14 @@ import {
   fmtCurrency,
   fmtPercent,
   fmtVN,
-  formatDateTimeRangeLabel
+  formatDateTimeRangeLabel,
+  getLocalIsoDate
 } from "../../core/format.js";
-import { sliceProjectForWindow } from "../../core/store.js";
+import { resolveProjectForWindow, store } from "../../core/store.js";
+import {
+  buildCacheCoverageBannerHtml,
+  summarizeCoverageAcrossProjects
+} from "../../shared/cache-banner.js";
 import {
   classifyOperationalItems,
   isActiveCampaignRow,
@@ -106,7 +111,10 @@ export function computeDashboardModel(state = {}, filter = {}, uiState = {}) {
   const accounts = Array.isArray(state.accounts) ? state.accounts : [];
   const rawProjects = Array.isArray(state.projects) ? state.projects : [];
   const onlyActive = (filter.activityFilter || "active_only") !== "all";
-  const slicer = typeof uiState.sliceFn === "function" ? uiState.sliceFn : sliceProjectForWindow;
+  const slicer =
+    typeof uiState.sliceFn === "function" && uiState.sliceFn !== store.sliceProjectForWindow
+      ? uiState.sliceFn
+      : resolveProjectForWindow;
 
   const slicedProjects = rawProjects.map((p) =>
     slicer(p, filter.startDate, filter.endDate)
@@ -190,6 +198,7 @@ export function computeDashboardModel(state = {}, filter = {}, uiState = {}) {
   const dailyTrend = buildDashboardDailyTrendOption(slicedProjects, {
     startDate: filter.startDate,
     endDate: filter.endDate,
+    maxFillEndDate: getLocalIsoDate(),
     onlyActive
   });
   const healthAndPacing = buildDashboardHealthAndPacingData(slicedProjects, accounts, {
@@ -427,7 +436,7 @@ function renderChartsGridHtml(model, uiState = {}) {
             <h2 class="subheading">${isSingleDay ? "Xếp hạng Chi tiêu &amp; Tin nhắn trong Ngày" : "Xu hướng Chi tiêu &amp; Tin nhắn Toàn hệ thống"}</h2>
             <p class="muted-text mt-0.5">${isSingleDay ? "Kỳ lọc 1 ngày — đối chiếu nhanh các dự án theo chi phí và tin nhắn" : "Cộng gộp số liệu theo ngày trên toàn bộ dự án trong kỳ"}</p>
           </div>
-          <span class="status-tag">${isSingleDay ? "Chế độ 1 ngày" : "Theo ngày"}</span>
+          <span class="status-tag">${escapeHtml(dailyTrend.granularityLabel || (isSingleDay ? "Chế độ 1 ngày" : "Theo ngày"))}</span>
         </div>
         <div id="dash-chart-a3" class="dashboard-chart-canvas"></div>
       </article>
@@ -720,6 +729,15 @@ export function renderDashboardView(arg1 = {}, arg2, arg3) {
   }
 
   const { onlyActive, systemTotals, projectRows, operational, daysCount } = computed;
+  const windowCacheState = uiState.windowCacheState || store.getWindowCacheState();
+  const coverageSummary = summarizeCoverageAcrossProjects(
+    computed.slicedProjects || [],
+    windowCacheState
+  );
+  const cacheBannerHtml = buildCacheCoverageBannerHtml(
+    coverageSummary,
+    windowCacheState?.syncProgress || null
+  );
   const windowLabel = formatDateTimeRangeLabel(
     filter.startDate || "",
     filter.startTime || "00:00",
@@ -752,6 +770,7 @@ export function renderDashboardView(arg1 = {}, arg2, arg3) {
         </div>
       </div>
 
+      ${cacheBannerHtml}
       ${renderSystemKpiCardsHtml(systemTotals, daysCount)}
       ${renderChartsGridHtml(computed, uiState)}
       ${renderProjectsComparisonTableHtml(projectRows, systemTotals)}

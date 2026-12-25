@@ -2,7 +2,7 @@
  * Route Module: /batch — Batch Reports 4-stage workflow (Draft -> Pending Approval -> Approved -> ZIP).
  */
 
-import { exportBatchZip } from "../../core/api.js";
+import { exportBatchZip, triggerBlobDownload } from "../../core/api.js";
 import {
   formatIsoToVNDate,
   getLocalIsoDate
@@ -589,17 +589,7 @@ async function exportActiveBatchZip() {
 
     const fallbackFname = `BAO_CAO_HANG_LOAT_${getLocalIsoDate().replace(/-/g, "")}.zip`;
     const downloadName = filename || fallbackFname;
-
-    if (typeof document !== "undefined" && typeof URL !== "undefined" && blob) {
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = downloadName;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 5000);
-    }
+    triggerBlobDownload(blob, downloadName);
 
     const now = new Date();
     const exportedAt = `${getLocalIsoDate(now)} ${now.toTimeString().slice(0, 8)}`;

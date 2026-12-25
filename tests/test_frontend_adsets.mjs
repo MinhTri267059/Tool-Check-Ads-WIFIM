@@ -510,4 +510,18 @@ test("buildReportA4SheetHtml supports dual pdfTheme (classic #1a9e52 vs modern #
   assert.equal((noChartsHtml.match(/<svg\b/g) || []).length, 0);
   assert.ok(noChartsHtml.includes("Nhóm 01 - Tệp Chung"));
   assert.equal(EMOJI_RE.test(noChartsHtml), false);
+
+  const page2Html = buildReportA4SheetHtml(reportData, {
+    pdfTheme: "modern",
+    showCharts: false,
+    reportRowLevel: "adset",
+    showExtendedCols: true,
+    showPage2: true,
+    showPage3: false,
+    onlyActiveAds: true
+  });
+  const page2Section = page2Html.slice(page2Html.indexOf("Ảnh dữ liệu từ Meta Ads Manager"));
+  assert.ok(page2Section.includes("<th>Nhóm quảng cáo</th>"));
+  assert.equal(page2Section.includes("<th>Tên chiến dịch</th>"), false, "Page 2 Meta replica must NOT show Tên chiến dịch column when viewing Nhóm QC");
+  assert.ok(page2Section.includes("Tổng cộng · Kết quả từ 1 nhóm quảng cáo"));
 });

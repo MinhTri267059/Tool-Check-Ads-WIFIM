@@ -465,7 +465,10 @@ export function renderReportStudioView({
                 ${opts.showCharts ? "Kèm biểu đồ phân tích" : "Không kèm biểu đồ"}
               </span>
             </div>
-            <button type="button" class="btn-ghost btn-sm" data-rs-action="quick-print">In nhanh (Ctrl+P)</button>
+            <div class="flex items-center gap-2">
+              <button type="button" class="btn-ghost btn-sm" data-rs-action="download-pdf">Tải file PDF</button>
+              <button type="button" class="btn-ghost btn-sm" data-rs-action="quick-print">In (Ctrl+P)</button>
+            </div>
           </div>
 
           <div class="pdf-preview-shell bg-stone-100/80 rounded-xl border border-stone-200 p-6 overflow-y-auto flex-1">

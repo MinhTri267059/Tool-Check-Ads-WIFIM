@@ -289,9 +289,8 @@ export function buildReportA4SheetHtml(reportData, opts = {}) {
         <td style="text-align: center;">
           <span class="meta-toggle-pill ${isLive ? "active" : ""}"></span>
         </td>
-        <td style="font-weight: 500; color: #1c1e21;">${escapeHtml(g.campaignName || "—")}</td>
         <td class="meta-ad-link">${escapeHtml(g.name)}${adsetSub}</td>
-        <td><span class="meta-delivery-dot ${isLive ? "active" : ""}"></span>${escapeHtml(g.delivery)}</td>
+        <td style="white-space: nowrap;"><span class="meta-delivery-dot ${isLive ? "active" : ""}"></span>${escapeHtml(g.delivery)}</td>
         <td><strong>${g.messages > 0 ? fmtVN(g.messages) : "—"}</strong><div style="font-size:9px;color:#65676b;">Lượt bắt đầu cuộc trò...</div></td>
         <td><strong>${cprText}</strong><div style="font-size:9px;color:#65676b;">Trên mỗi lượt bắt đầu...</div></td>
         <td>${g.reach > 0 ? fmtVN(g.reach) : "—"}</td>
@@ -446,7 +445,6 @@ export function buildReportA4SheetHtml(reportData, opts = {}) {
           <thead>
             <tr>
               <th>Tắt...</th>
-              <th>Tên chiến dịch</th>
               <th>${unitHeadingLabel}</th>
               <th>Phân phối</th>
               <th>Kết quả</th>
@@ -465,8 +463,7 @@ export function buildReportA4SheetHtml(reportData, opts = {}) {
             ${page2RowsHtml}
             <tr style="background: #f5f6f7; font-weight: 700;">
               <td></td>
-              <td>Tổng cộng</td>
-              <td>Kết quả từ ${selectedGroups.length} ${isAdLevel ? "quảng cáo" : "nhóm quảng cáo"}</td>
+              <td>Tổng cộng · Kết quả từ ${selectedGroups.length} ${isAdLevel ? "quảng cáo" : "nhóm quảng cáo"}</td>
               <td></td>
               <td>${fmtVN(totals.messages)}</td>
               <td>${fmtVN(totals.cpr)} ₫</td>
