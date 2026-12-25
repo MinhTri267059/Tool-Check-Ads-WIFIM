@@ -7,7 +7,7 @@
   background-color: var(--color-stone-canvas, #fafaf9);
   border: 1px solid var(--color-stone-border, #e8e6e5);
   border-radius: var(--radius-feature-card, 16px);
-  padding: var(--spacing-24, 24px);
+  padding: 16px;
   box-shadow: var(--shadow-xl, 0 12px 45px rgba(17, 12, 46, 0.12));
 }
 
@@ -17,7 +17,7 @@
   color: var(--color-ink-black, #0c0a09);
   max-width: 840px;
   margin: 0 auto;
-  padding: 36px 40px;
+  padding: 24px 26px;
   border: 1px solid var(--color-stone-border, #e8e6e5);
   border-radius: 6px;
   font-family: var(--font-sans, "Be Vietnam Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
@@ -477,22 +477,25 @@
 .meta-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 10.5px;
+  font-size: 8.5px;
+  line-height: 1.25;
 }
 
 .meta-table th {
   background: #f5f6f7;
   color: #4b4f56;
   font-weight: 600;
-  padding: 6px 8px;
+  padding: 5px 4px;
   border-bottom: 1px solid #dadde1;
   border-right: 1px solid #ebedf0;
   text-align: right;
-  white-space: nowrap;
+  white-space: normal;
+  vertical-align: bottom;
 }
 
 .meta-table th:nth-child(1) {
   text-align: center;
+  width: 28px;
 }
 
 .meta-table th:nth-child(2),
@@ -501,20 +504,45 @@
 }
 
 .meta-table td {
-  padding: 6px 7px;
+  padding: 5px 4px;
   border-bottom: 1px solid #ebedf0;
   border-right: 1px solid #ebedf0;
   color: #1c1e21;
   text-align: right;
+  vertical-align: top;
 }
 
 .meta-table td:nth-child(1) {
   text-align: center;
+  vertical-align: middle;
 }
 
-.meta-table td:nth-child(2),
+.meta-table td:nth-child(2) {
+  text-align: left;
+  min-width: 96px;
+  max-width: 138px;
+  word-break: break-word;
+}
+
 .meta-table td:nth-child(3) {
   text-align: left;
+  white-space: normal;
+  min-width: 68px;
+  max-width: 82px;
+}
+
+.meta-table td:nth-child(n+4),
+.meta-table td strong {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.meta-table .meta-sub-hint {
+  font-size: 7.5px;
+  color: #65676b;
+  white-space: normal;
+  line-height: 1.15;
+  margin-top: 1px;
 }
 
 .meta-ad-link {

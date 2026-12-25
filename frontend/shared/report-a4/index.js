@@ -290,9 +290,9 @@ export function buildReportA4SheetHtml(reportData, opts = {}) {
           <span class="meta-toggle-pill ${isLive ? "active" : ""}"></span>
         </td>
         <td class="meta-ad-link">${escapeHtml(g.name)}${adsetSub}</td>
-        <td style="white-space: nowrap;"><span class="meta-delivery-dot ${isLive ? "active" : ""}"></span>${escapeHtml(g.delivery)}</td>
-        <td><strong>${g.messages > 0 ? fmtVN(g.messages) : "—"}</strong><div style="font-size:9px;color:#65676b;">Lượt bắt đầu cuộc trò...</div></td>
-        <td><strong>${cprText}</strong><div style="font-size:9px;color:#65676b;">Trên mỗi lượt bắt đầu...</div></td>
+        <td><span class="meta-delivery-dot ${isLive ? "active" : ""}"></span>${escapeHtml(g.delivery)}</td>
+        <td><strong>${g.messages > 0 ? fmtVN(g.messages) : "—"}</strong><div class="meta-sub-hint">Lượt bắt đầu...</div></td>
+        <td><strong>${cprText}</strong><div class="meta-sub-hint">Trên mỗi kết quả</div></td>
         <td>${g.reach > 0 ? fmtVN(g.reach) : "—"}</td>
         <td>${g.impressions > 0 ? fmtVN(g.impressions) : "—"}</td>
         <td>${g.engagement > 0 ? fmtVN(g.engagement) : "—"}</td>
@@ -447,13 +447,13 @@ export function buildReportA4SheetHtml(reportData, opts = {}) {
               <th>Tắt...</th>
               <th>${unitHeadingLabel}</th>
               <th>Phân phối</th>
-              <th>Kết quả</th>
+              <th>Kết<br/>quả</th>
               <th>CP/KQ</th>
-              <th>Tiếp cận</th>
-              <th>Hiển thị</th>
-              <th>Tương tác</th>
-              <th>GMV (Doanh thu)</th>
-              <th>Số tiền đã chi tiêu</th>
+              <th>Tiếp<br/>cận</th>
+              <th>Hiển<br/>thị</th>
+              <th>Tương<br/>tác</th>
+              <th>GMV<br/>(Doanh thu)</th>
+              <th>Số tiền<br/>đã chi tiêu</th>
               <th>CPM</th>
               <th>CTR</th>
               <th>CPC</th>
