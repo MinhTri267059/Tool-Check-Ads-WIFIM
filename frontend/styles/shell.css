@@ -1,0 +1,597 @@
+/* ==========================================================================
+   Seline Design System — App Shell (Fixed Left Sidebar 232px, Slim 52px Topbar,
+   Floating Date Popover, Responsive Mobile Drawer & Print Full-Width Isolation)
+   ========================================================================== */
+
+.app-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: row;
+  background-color: var(--color-stone-canvas);
+  color: var(--color-ink-black);
+}
+
+/* ==========================================================================
+   Fixed Left Sidebar (232px Desktop, Off-Canvas Drawer on Mobile)
+   ========================================================================== */
+
+.app-sidebar {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  width: 232px;
+  min-width: 232px;
+  max-width: 232px;
+  flex-shrink: 0;
+  overflow-y: auto;
+  border-right: 1px solid var(--color-stone-border);
+  background-color: var(--color-stone-canvas);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 14px 12px;
+  gap: 16px;
+  z-index: 40;
+}
+
+.sidebar-top {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+}
+
+.sidebar-brand-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 6px;
+}
+
+.brand-logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--color-ink-black);
+  letter-spacing: -0.015em;
+}
+
+.brand-logo svg {
+  width: 18px;
+  height: 18px;
+  stroke: var(--color-cyan-signal);
+  flex-shrink: 0;
+}
+
+.sidebar-mobile-close {
+  display: none;
+  border: 1px solid var(--color-stone-border);
+  background-color: var(--color-pure-white);
+  color: var(--color-warm-gray);
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.sidebar-workspace-box {
+  padding: 0 2px;
+}
+
+.sidebar-project-select {
+  height: 36px;
+  font-size: 14px;
+  font-weight: 500;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border-color: var(--color-stone-border);
+  background-color: var(--color-pure-white);
+  box-shadow: var(--shadow-subtle);
+}
+
+.sidebar-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.sidebar-section {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sidebar-section-label {
+  padding: 0 8px 4px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--color-warm-gray);
+}
+
+.sidebar-nav-link {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--color-warm-gray);
+  transition: color 0.14s ease, background-color 0.14s ease, border-color 0.14s ease;
+  white-space: nowrap;
+}
+
+.sidebar-nav-link [data-icon] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: inherit;
+}
+
+.sidebar-nav-link:hover {
+  color: var(--color-ink-black);
+  background-color: rgba(255, 255, 255, 0.85);
+}
+
+.sidebar-nav-link.active {
+  color: var(--color-cyan-edge);
+  font-weight: 600;
+  background-color: var(--color-brand-soft);
+  border-color: var(--color-sky-wash);
+  box-shadow: var(--shadow-subtle);
+}
+
+.nav-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: var(--radius-full);
+  background-color: var(--color-stone-canvas);
+  border: 1px solid var(--color-stone-border);
+  color: var(--color-ink-black);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Pinned Projects List */
+.sidebar-projects-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.sidebar-projects-empty {
+  padding: 4px 10px;
+  font-size: 12px;
+  color: var(--color-ash-gray);
+}
+
+.sidebar-project-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  font-size: 13px;
+  color: var(--color-warm-gray);
+  transition: color 0.14s ease, background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.sidebar-project-item:hover {
+  color: var(--color-ink-black);
+  background-color: rgba(255, 255, 255, 0.7);
+}
+
+.sidebar-project-item.active {
+  color: var(--color-ink-black);
+  font-weight: 500;
+  background-color: var(--color-pure-white);
+  border-color: var(--color-stone-border);
+  box-shadow: var(--shadow-subtle);
+}
+
+.sidebar-project-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: var(--color-stone-muted);
+  flex-shrink: 0;
+}
+
+.sidebar-project-item.active .sidebar-project-dot {
+  background-color: var(--color-soot);
+}
+
+/* Sidebar Bottom Utility Footer */
+.sidebar-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-stone-border);
+}
+
+.sidebar-status-box {
+  padding: 0 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sidebar-status-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--color-ink-black);
+}
+
+.sidebar-meta-row {
+  font-size: 11px;
+  color: var(--color-warm-gray);
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.sidebar-quick-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sidebar-utility-links {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px;
+}
+
+.sidebar-utility-btn {
+  border: none;
+  background: transparent;
+  color: var(--color-warm-gray);
+  font-size: 12px;
+  font-weight: 400;
+  padding: 2px 0;
+  cursor: pointer;
+  transition: color 0.14s ease;
+}
+
+.sidebar-utility-btn:hover {
+  color: var(--color-ink-black);
+  text-decoration: underline;
+}
+
+/* ==========================================================================
+   Main Column & Slim 52px Contextual Topbar
+   ========================================================================== */
+
+.app-main {
+  flex: 1 1 0%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--color-stone-canvas);
+}
+
+.app-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  height: 52px;
+  min-height: 52px;
+  max-height: 52px;
+  background-color: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--color-stone-border);
+  padding: 0 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: nowrap;
+}
+
+.topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.topbar-breadcrumb {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-ink-black);
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+}
+
+.topbar-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.topbar-tools[hidden] {
+  display: none !important;
+}
+
+.date-popover-anchor {
+  position: relative;
+}
+
+.date-popover-trigger {
+  height: 34px;
+  padding: 0 12px;
+  font-size: 13px;
+  border-radius: 8px;
+  gap: 7px;
+}
+
+.date-popover-trigger [data-icon] {
+  display: inline-flex;
+  align-items: center;
+  color: var(--color-warm-gray);
+}
+
+.date-popover-trigger.active {
+  border-color: var(--color-soot);
+  background-color: var(--color-stone-canvas);
+}
+
+.popover-caret {
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid var(--color-warm-gray);
+  border-bottom: 1.5px solid var(--color-warm-gray);
+  transform: rotate(45deg) translateY(-1px);
+  margin-left: 2px;
+  flex-shrink: 0;
+}
+
+.topbar-sync-btn {
+  height: 34px;
+  padding: 0 14px;
+  font-size: 13px;
+  border-radius: 8px;
+  gap: 7px;
+}
+
+.topbar-sync-btn [data-icon] {
+  display: inline-flex;
+  align-items: center;
+}
+
+/* Floating Date Filter Popover */
+.date-filter-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 60;
+  width: 368px;
+  max-width: calc(100vw - 24px);
+  background-color: var(--color-pure-white);
+  border: 1px solid var(--color-stone-border);
+  border-radius: 12px;
+  padding: 16px;
+  box-shadow: var(--shadow-xl);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.date-filter-popover[hidden] {
+  display: none !important;
+}
+
+.popover-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--color-stone-border);
+}
+
+.popover-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-ink-black);
+}
+
+.popover-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.popover-divider {
+  padding-top: 10px;
+  border-top: 1px solid var(--color-stone-border);
+}
+
+.popover-date-grid {
+  display: grid;
+  grid-template-columns: 1fr 112px;
+  gap: 8px;
+}
+
+.popover-compare-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.popover-field-label {
+  display: block;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--color-warm-gray);
+  margin-bottom: 3px;
+}
+
+.popover-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-stone-border);
+}
+
+/* Route Mount Outlet */
+.app-outlet {
+  flex: 1 0 auto;
+  width: 100%;
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 20px 24px 36px;
+  min-width: 0;
+}
+
+/* ==========================================================================
+   Mobile Hamburger Button & Responsive Off-Canvas Sidebar Drawer
+   ========================================================================== */
+
+.mobile-menu-btn {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 7px;
+  border: 1px solid var(--color-stone-border);
+  background-color: var(--color-pure-white);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.mobile-menu-bars {
+  position: relative;
+  width: 14px;
+  height: 2px;
+  background-color: var(--color-ink-black);
+  border-radius: 1px;
+}
+
+.mobile-menu-bars::before,
+.mobile-menu-bars::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  width: 14px;
+  height: 2px;
+  background-color: var(--color-ink-black);
+  border-radius: 1px;
+}
+
+.mobile-menu-bars::before {
+  top: -4px;
+}
+
+.mobile-menu-bars::after {
+  top: 4px;
+}
+
+.mobile-sidebar-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  background-color: rgba(12, 10, 9, 0.35);
+  backdrop-filter: blur(2px);
+}
+
+@media (max-width: 1023px) {
+  .mobile-menu-btn {
+    display: inline-flex;
+  }
+
+  .sidebar-mobile-close {
+    display: inline-flex;
+  }
+
+  .app-sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    z-index: 50;
+    transform: translateX(-100%);
+    transition: transform 0.2s ease;
+    box-shadow: var(--shadow-xl);
+  }
+
+  .app-sidebar.is-mobile-open {
+    transform: translateX(0);
+  }
+
+  .app-topbar {
+    padding: 0 16px;
+  }
+
+  .app-outlet {
+    padding: 16px 16px 32px;
+  }
+}
+
+@media (max-width: 640px) {
+  #active-date-range-label {
+    max-width: 135px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .date-filter-popover {
+    right: -48px;
+  }
+}
+
+/* ==========================================================================
+   Print Isolation for App Shell (Zero Left Gutter on A4 PDFs)
+   ========================================================================== */
+
+@media print {
+  html,
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  .no-print,
+  #app-sidebar,
+  #app-topbar,
+  #date-filter-popover,
+  #mobile-sidebar-backdrop,
+  .toast-container {
+    display: none !important;
+  }
+
+  .app-shell,
+  .app-main,
+  .app-outlet,
+  #app-outlet {
+    display: block !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+}

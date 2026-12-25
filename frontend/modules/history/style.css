@@ -1,0 +1,249 @@
+/* ==========================================================================
+   History & Archives Module (/history) — Seline Editorial Styles
+   ========================================================================== */
+
+.history-module {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.history-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: var(--radius-full);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background-color: var(--color-stone-canvas);
+  color: var(--color-warm-gray);
+  border: 1px solid var(--color-stone-border);
+}
+
+.tab-pill.active .history-tab-count {
+  background-color: rgba(255, 255, 255, 0.16);
+  color: var(--color-pure-white);
+  border-color: transparent;
+}
+
+.history-panel-card {
+  padding: 0;
+  overflow: hidden;
+}
+
+.history-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--color-stone-border);
+  background-color: var(--color-pure-white);
+  flex-wrap: wrap;
+}
+
+.history-title-main {
+  font-weight: 500;
+  color: var(--color-ink-black);
+  line-height: 1.4;
+}
+
+.history-sub-meta {
+  font-size: 11.5px;
+  color: var(--color-warm-gray);
+  margin-top: 2px;
+}
+
+.history-snippet-cell {
+  max-width: 280px;
+  font-size: 12px;
+  color: var(--color-warm-gray);
+  line-height: 1.45;
+}
+
+.history-row-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* Chronological Audit Log List */
+.history-log-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.history-log-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--color-stone-border);
+  transition: background-color 0.12s ease;
+}
+
+.history-log-item:last-child {
+  border-bottom: none;
+}
+
+.history-log-item:hover {
+  background-color: #fcfcfb;
+}
+
+.history-log-left {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.history-log-dot-wrap {
+  padding-top: 7px;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.history-log-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  display: inline-block;
+  background-color: var(--color-ash-gray);
+}
+
+.history-log-dot.manual {
+  background-color: var(--color-cyan-signal);
+}
+
+.history-log-dot.auto {
+  background-color: var(--color-signal-ok);
+}
+
+.history-log-dot.csv {
+  background-color: var(--color-signal-warn);
+}
+
+.history-log-dot.error {
+  background-color: var(--color-signal-err);
+}
+
+.history-log-body {
+  min-width: 0;
+  flex: 1;
+}
+
+.history-log-msg {
+  font-size: 13px;
+  color: var(--color-ink-black);
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+.history-log-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.history-log-time {
+  font-size: 11.5px;
+  color: var(--color-warm-gray);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Bottom Compact Storage Bar */
+.history-storage-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border: 1px solid var(--color-stone-border);
+  border-radius: var(--radius-cards);
+  background-color: var(--color-pure-white);
+  flex-wrap: wrap;
+}
+
+.history-storage-info {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--color-warm-gray);
+  font-variant-numeric: tabular-nums;
+  flex-wrap: wrap;
+}
+
+.history-storage-info strong {
+  color: var(--color-ink-black);
+  font-weight: 500;
+}
+
+.history-storage-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.history-danger-btn {
+  color: var(--color-signal-err);
+}
+
+.history-danger-btn:hover:not(:disabled) {
+  background-color: var(--color-signal-err-bg);
+  border-color: var(--color-signal-err-border);
+}
+
+@media (max-width: 768px) {
+  .history-log-item {
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .history-row-actions {
+    justify-content: flex-start;
+  }
+}
+
+/* Print fallback when popup window is blocked while preview modal is open */
+@media print {
+  body.history-printing-modal .app-shell {
+    display: none !important;
+  }
+
+  body.history-printing-modal dialog#modal-html-preview {
+    position: static !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: none !important;
+    overflow: visible !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  body.history-printing-modal dialog#modal-html-preview .dialog-header {
+    display: none !important;
+  }
+
+  body.history-printing-modal #html-preview-body {
+    max-height: none !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    border: none !important;
+    background: #ffffff !important;
+  }
+}

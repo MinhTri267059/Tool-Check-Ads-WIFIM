@@ -1,0 +1,342 @@
+/* ==========================================================================
+   Report Studio Route Module (/reports) — 2-Pane Accordion Workbench & Print Rules
+   ========================================================================== */
+
+.studio-accordion-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 14px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.studio-accordion-summary::-webkit-details-marker {
+  display: none;
+}
+
+.studio-accordion[open] > .studio-accordion-summary {
+  border-bottom: 1px solid var(--color-stone-border);
+}
+
+.studio-accordion-body {
+  padding: 12px 14px;
+}
+
+.studio-project-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.studio-project-row .seline-select {
+  flex: 1;
+  min-width: 0;
+}
+
+.studio-form-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.studio-sub-label {
+  display: block;
+  font-size: 11px;
+  color: var(--color-warm-gray);
+  margin-bottom: 3px;
+}
+
+.studio-inline-datetime {
+  display: grid;
+  grid-template-columns: 1fr 92px;
+  gap: 6px;
+}
+
+.studio-section-box {
+  background-color: var(--color-stone-canvas);
+  border: 1px solid var(--color-stone-border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+}
+
+.studio-section-box-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.studio-section-box-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-ink-black);
+}
+
+/* 3-Tier Picker Enhancements */
+.studio-picker-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 11.5px;
+  color: var(--color-warm-gray);
+}
+
+.studio-search-wrap {
+  position: relative;
+  margin-bottom: 8px;
+}
+
+.studio-search-icon {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--color-ash-gray);
+  display: inline-flex;
+  pointer-events: none;
+}
+
+.studio-search-input {
+  padding-left: 30px;
+  font-size: 12.5px;
+}
+
+.studio-picker-presets {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.studio-preset-btn {
+  border: 1px solid var(--color-stone-border);
+  background-color: var(--color-pure-white);
+  color: var(--color-ink-black);
+  border-radius: var(--radius-full);
+  padding: 3px 9px;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.studio-preset-btn:hover {
+  border-color: var(--color-stone-300);
+  background-color: var(--color-stone-canvas);
+}
+
+.studio-checklist-scroll {
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.picker-empty {
+  padding: 16px 10px;
+  font-size: 12px;
+  color: var(--color-warm-gray);
+  text-align: center;
+}
+
+.picker-item-left {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+}
+
+.picker-item-left input[type="checkbox"],
+.tree-camp-left input[type="checkbox"] {
+  margin-top: 2px;
+  accent-color: var(--color-ink-black);
+  flex-shrink: 0;
+}
+
+.picker-item-meta {
+  min-width: 0;
+  flex: 1;
+}
+
+.picker-item-title {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-ink-black);
+  word-break: break-word;
+}
+
+.picker-item-title-strong {
+  font-weight: 600;
+}
+
+.picker-item-sub {
+  font-size: 11px;
+  color: var(--color-warm-gray);
+  margin-top: 1px;
+}
+
+.picker-item-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  margin-top: 2px;
+}
+
+.picker-item-status.status-ok {
+  color: var(--color-signal-ok);
+}
+
+.picker-item-status.status-warn {
+  color: var(--color-signal-warn);
+}
+
+.picker-item-status.status-muted {
+  color: var(--color-warm-gray);
+}
+
+.status-dot-ok {
+  background-color: var(--color-signal-ok);
+}
+
+.status-dot-warn {
+  background-color: var(--color-signal-warn);
+}
+
+.status-dot-muted {
+  background-color: var(--color-ash-gray);
+}
+
+.picker-item-metrics {
+  text-align: right;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.picker-item-spend {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--color-ink-black);
+}
+
+.picker-item-msgs {
+  font-size: 11px;
+  color: var(--color-warm-gray);
+}
+
+/* PDF Theme & Options Controls */
+.studio-theme-pills {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.studio-checkbox-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.studio-check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--color-ink-black);
+  cursor: pointer;
+  line-height: 1.4;
+}
+
+.studio-check-row input[type="checkbox"] {
+  margin-top: 2px;
+  accent-color: var(--color-ink-black);
+  flex-shrink: 0;
+}
+
+.pdf-toolbar-controls {
+  background-color: var(--color-pure-white);
+  border: 1px solid var(--color-stone-border);
+  border-radius: var(--radius-cards);
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.pdf-toolbar-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.studio-approval-summary {
+  background-color: var(--color-stone-canvas);
+  border: 1px solid var(--color-stone-border);
+  border-radius: 10px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 12.5px;
+  color: var(--color-ink-black);
+}
+
+.studio-approval-eval {
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-stone-border);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+@media (max-width: 640px) {
+  .studio-form-grid-2,
+  .studio-inline-datetime,
+  .studio-theme-pills {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Strict Print Isolation: print ONLY #pdf-printable-area */
+@media print {
+  .no-print,
+  .studio-editor-sidebar,
+  .pdf-toolbar-controls,
+  dialog,
+  dialog.seline-dialog {
+    display: none !important;
+  }
+
+  .studio-layout,
+  .studio-preview-column {
+    display: block !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  .pdf-preview-shell {
+    background: #ffffff !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+}

@@ -3,1161 +3,293 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Seline Ads Monitor — Quản lý Tài khoản Ads, Dự án, Bảng Chỉ số GMV/CPC &amp; Xuất Báo cáo PDF</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261215_1" />
+  <title>Seline Ads Monitor &amp; Report Studio</title>
+  <link rel="stylesheet" href="/frontend/styles/tokens.css" />
+  <link rel="stylesheet" href="/frontend/styles/base.css" />
+  <link rel="stylesheet" href="/frontend/styles/shell.css" />
+  <link rel="stylesheet" href="/frontend/shared/report-a4/report-a4.css" />
+  <script src="/frontend/vendor/tailwindcss-browser.js"></script>
+  <style type="text/tailwindcss">
+    @theme {
+      --font-sans: "Be Vietnam Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+      --color-stone-canvas: #fafaf9;
+      --color-pure-white: #ffffff;
+      --color-stone-border: #e7e5e4;
+      --color-stone-muted: #d6d3d1;
+      --color-ash-gray: #a8a29e;
+      --color-warm-gray: #78716c;
+      --color-ink-black: #0c0a09;
+      --color-soot: #1c1917;
+      --color-sky-wash: #c1e1f7;
+      --color-cyan-signal: #3ba6f1;
+      --color-cyan-edge: #3398e1;
+      --color-signal-ok: #0f766e;
+      --color-signal-warn: #b45309;
+      --color-signal-err: #be123c;
+    }
+  </style>
 </head>
 <body>
-  <div class="page-container">
-    <!-- ====================================================================
-         TOP NAVIGATION (Seline Analytics Style Reference)
-         ==================================================================== -->
-    <header class="top-nav no-print">
-      <div style="display: flex; align-items: center; gap: 12px;">
-        <a href="#monitor" class="brand-logo" onclick="switchTab('monitor'); return false;">
-          <!-- 1px stroke spark/flame glyph -->
-          <svg viewBox="0 0 24 24" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 2C9.5 6.5 6 9 6 14a6 6 0 0 0 12 0c0-3-1.5-5.5-3-7.5-.5 2-2 3-3 3 0-2.5 1-5 0-7.5z" />
-          </svg>
-          <span>Seline Ads</span>
-        </a>
+  <div class="app-shell flex min-h-screen bg-stone-canvas text-[14px] text-ink-black">
+    <!-- Mobile Drawer Backdrop -->
+    <div id="mobile-sidebar-backdrop" class="mobile-sidebar-backdrop no-print" hidden></div>
 
-        <!-- Signed-in Avatar Cluster (DESIGN.md component) -->
-        <div class="avatar-cluster" title="Trạng thái hệ thống quản lý">
-          <span class="avatar-circle" style="background:#e8e6e5;">MT</span>
-          <span class="avatar-circle" style="background:#c1e1f7; color:#0c0a09;">AD</span>
-          <span class="avatar-cluster-label" id="top-accounts-count-label">0 tài khoản · 0 dự án</span>
-        </div>
-      </div>
-
-      <nav class="nav-center" aria-label="Điều hướng chính">
-        <button type="button" class="nav-link active" id="nav-btn-monitor" onclick="switchTab('monitor')">
-          Sàn Chứng Khoán Ads &amp; Monitor
-        </button>
-        <button type="button" class="nav-link" id="nav-btn-charts" onclick="switchTab('monitor'); scrollToChartsSection();">
-          📊 Báo Cáo Biểu Đồ
-        </button>
-        <button type="button" class="nav-link" id="nav-btn-accounts" onclick="switchTab('accounts')">
-          Tài khoản Ads &amp; Dự án
-        </button>
-        <button type="button" class="nav-link" id="nav-btn-report" onclick="switchTab('report')">
-          Bản xem trước &amp; Xuất PDF
-        </button>
-        <button type="button" class="nav-link" id="nav-btn-batch" onclick="switchTab('batch')">
-          📦 Báo Cáo Hàng Loạt <span id="nav-batch-pending-pill" class="delta-pill positive" style="display: none; margin-left: 2px; font-size: 10.5px;">0</span>
-        </button>
-        <button type="button" class="nav-link" id="nav-btn-archives" onclick="switchTab('archives')">
-          Kho Lưu Trữ &amp; Database SQLite
-        </button>
-      </nav>
-
-      <div class="nav-right" style="flex-wrap: wrap;">
-        <select id="global-project-select" class="seline-select" style="width: auto; min-width: 210px;" onchange="onSelectMonitorScope(this.value)" aria-label="Chọn chế độ xem Tổng hoặc Dự án cụ thể">
-          <option value="">-- Chưa có dự án --</option>
-        </select>
-        <button type="button" class="btn-outline-cyan" onclick="openReportPickerModal()" title="Chọn dự án báo cáo, chọn giờ và ngày xuất PDF">
-          📄 Chọn dự án báo cáo
-        </button>
-        <button type="button" class="btn-outline-cyan" onclick="openCreateBatchModal()" title="Chọn nhiều dự án, tạo danh sách nháp, duyệt nhận xét và xuất file ZIP">
-          📦 Báo cáo hàng loạt
-        </button>
-        <button type="button" class="btn-ghost" onclick="openAddAccountModal()">
-          + Thêm tài khoản Ads
-        </button>
-        <button type="button" class="btn-ghost" onclick="openAddProjectModal()">
-          + Tạo dự án mới
-        </button>
-        <button type="button" class="btn-ghost btn-sm" onclick="openLoginGuideModal()" title="Xem hướng dẫn lấy Cookie &amp; Đăng nhập">
-          ? Hướng dẫn
-        </button>
-      </div>
-    </header>
-
-    <!-- ====================================================================
-         HERO HEADER
-         ==================================================================== -->
-    <section class="hero-section no-print">
-      <div class="hero-copy">
-        <h1 class="display-headline">
-          Quản trị chiến dịch, chỉ số GMV &amp; xuất báo cáo <span class="highlight-span">chuẩn xác &amp; tức thì</span>
-        </h1>
-        <p class="body-lg">
-          Bước 1: <strong>Thêm tài khoản Ads</strong> (qua Session Cookie <code>c_user / xs</code> hoặc Token). Bước 2: <strong>Tạo dự án mới</strong> và nối với tài khoản Ads đã thêm. Bước 3: Chọn mốc thời gian và nhấn <strong>Cập nhật</strong> để quét số liệu &amp; xuất PDF.
-        </p>
-      </div>
-
-      <!-- Mascot Sticker Illustration (1px outline hooded analyst character per section) -->
-      <div class="mascot-sticker" title="Seline Quiet Analyst">
-        <svg width="88" height="88" viewBox="0 0 96 96" fill="none" stroke="#0c0a09" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M22 78 C22 58, 74 58, 74 78" fill="#ffffff" />
-          <path d="M28 52 C26 24, 70 24, 68 52 C68 64, 58 68, 48 68 C38 68, 28 64, 28 52 Z" fill="#ffffff" />
-          <path d="M35 48 C35 37, 61 37, 61 48 C61 57, 54 61, 48 61 C42 61, 35 57, 35 48 Z" fill="#fafaf9" />
-          <circle cx="43" cy="48" r="1.8" fill="#0c0a09" />
-          <circle cx="53" cy="48" r="1.8" fill="#0c0a09" />
-          <path d="M45 54 Q48 56 51 54" />
-          <rect x="34" y="70" width="28" height="16" rx="3" fill="#ffffff" />
-          <circle cx="48" cy="78" r="2" />
-        </svg>
-      </div>
-    </section>
-
-    <!-- ====================================================================
-         FACEBOOK ADS MANAGER STYLE TIME RANGE PICKER, COMPARISON & MANUAL SYNC BAR
-         ==================================================================== -->
-    <div class="fb-filter-bar no-print">
-      <div class="fb-date-controls">
-        <span style="font-size: 12px; font-weight: 600; color: var(--color-ink-black); display: inline-flex; align-items: center; gap: 6px;">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
-          </svg>
-          <span>Kỳ phân tích:</span>
-        </span>
-
-        <!-- FB Ads Preset Dropdown -->
-        <select id="fb-date-preset" class="seline-select" style="width: auto; min-width: 195px; font-weight: 500;" onchange="onChangeDatePreset(this.value)">
-          <option value="today">Hôm nay (27/11/2026)</option>
-          <option value="yesterday">Hôm qua (26/11/2026)</option>
-          <option value="last_3d">3 ngày qua (25/11 – 27/11/2026)</option>
-          <option value="last_7d" selected>7 ngày qua (21/11 – 27/11/2026)</option>
-          <option value="last_14d">14 ngày qua (14/11 – 27/11/2026)</option>
-          <option value="last_30d">30 ngày qua (29/10 – 27/11/2026)</option>
-          <option value="this_month">Tháng này (01/11 – 27/11/2026)</option>
-          <option value="may_2026">Tháng 5/2026 (01/05 – 31/05/2026)</option>
-          <option value="lifetime">Toàn thời gian (01/01/2023 – 27/11/2026)</option>
-          <option value="custom">Tùy chỉnh ngày (Từ – Đến)</option>
-        </select>
-
-        <!-- Custom Start & End Date + Time Inputs -->
-        <div class="date-input-group">
-          <span style="font-size: 11px; color: var(--color-warm-gray);">Từ:</span>
-          <input type="date" id="fb-start-date" value="2026-11-21" onchange="onCustomDateInput()" />
-          <input type="time" id="fb-start-time" value="00:00" onchange="onCustomDateInput()" title="Giờ bắt đầu" />
-          <span style="font-size: 11px; color: var(--color-warm-gray);">Đến:</span>
-          <input type="date" id="fb-end-date" value="2026-11-27" onchange="onCustomDateInput()" />
-          <input type="time" id="fb-end-time" value="23:59" onchange="onCustomDateInput()" title="Giờ kết thúc" />
-        </div>
-
-        <!-- Comparison Period Picker -->
-        <span style="font-size: 12px; font-weight: 600; color: var(--color-ink-black); margin-left: 6px;">So sánh với:</span>
-        <select id="fb-compare-preset" class="seline-select" style="width: auto; min-width: 165px;" onchange="onChangeComparePreset(this.value)">
-          <option value="prev_period" selected>Kỳ liền trước</option>
-          <option value="prev_month">Tháng liền trước</option>
-          <option value="custom_compare">Tùy chỉnh kỳ so sánh</option>
-        </select>
-        <div class="date-input-group">
-          <span style="font-size: 11px; color: var(--color-warm-gray);">Kỳ SS:</span>
-          <input type="date" id="fb-cmp-start-date" value="2026-11-14" onchange="onCustomCompareInput()" />
-          <span style="font-size: 11px; color: var(--color-warm-gray);">→</span>
-          <input type="date" id="fb-cmp-end-date" value="2026-11-20" onchange="onCustomCompareInput()" />
-        </div>
-      </div>
-
-      <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-        <span class="status-tag" title="Nguyên tắc bảo mật: Hệ thống chỉ đọc chỉ số để giám sát và xuất báo cáo, tuyệt đối không gửi lệnh can thiệp vào Ads Manager">
-          🔒 Chế độ Chỉ Xem (100% Read-Only · Không can thiệp vào Ads)
-        </span>
-        <span style="font-size: 12px; color: var(--color-warm-gray);">
-          Kỳ: <strong id="active-date-range-label" style="color: var(--color-ink-black); font-weight: 600;">21/11/2026 – 27/11/2026</strong>
-          · Quét lúc: <strong id="last-sync-label" style="color: var(--color-ink-black); font-weight: 500;">Chưa quét</strong>
-        </span>
-
-        <!-- Primary CTA Button (filled cyan - used once per viewport maximum) -->
-        <button type="button" class="btn-primary" id="btn-manual-sync" onclick="triggerManualDataSync()">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 2v6h-6"/><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M3 22v-6h6"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/>
-          </svg>
-          <span>Cập nhật (Quét dữ liệu mới)</span>
-        </button>
-
-        <button type="button" class="btn-ghost" onclick="clearAllAppData()" title="Xóa sạch toàn bộ dữ liệu về trạng thái ban đầu">
-          Xóa sạch dữ liệu
-        </button>
-      </div>
-    </div>
-
-    <!-- ====================================================================
-         VIEW 1: MONITOR DASHBOARD & BẢNG CHỈ SỐ ĐẦY ĐỦ
-         ==================================================================== -->
-    <main id="view-monitor" class="monitor-view-only">
-      <!-- EMPTY STATE ONBOARDING (Shown when no project exists yet) -->
-      <div id="monitor-empty-state" class="flat-card" style="text-align: center; padding: 48px 24px; margin-bottom: 24px; display: none;">
-        <div class="caption-text">BẮT ĐẦU SỬ DỤNG CÔNG CỤ QUẢN LÝ &amp; BÁO CÁO QUẢNG CÁO</div>
-        <h2 class="section-heading" style="margin-top: 8px;">
-          Chưa có dự án nào được tạo
-        </h2>
-        <p style="max-width: 580px; margin: 10px auto 24px; color: var(--color-warm-gray);">
-          Dữ liệu mẫu đã được dọn sạch. Để bắt đầu, bạn hãy <strong>Thêm tài khoản Ads</strong> (bằng đoạn Cookie hoặc Đăng nhập OAuth), sau đó <strong>Tạo dự án mới</strong> và chọn nối với tài khoản Ads đó.
-        </p>
-        <div style="display: inline-flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: center;">
-          <button type="button" class="btn-ghost" onclick="openAddAccountModal()">
-            Bước 1: + Thêm tài khoản Ads (Cookie / Login)
+    <!-- Fixed Left Sidebar (232px Desktop, Drawer on Mobile) -->
+    <aside
+      id="app-sidebar"
+      class="app-sidebar no-print w-[232px] shrink-0 border-r border-stone-border bg-stone-canvas flex flex-col justify-between"
+      aria-label="Điều hướng chính"
+    >
+      <div class="sidebar-top">
+        <div class="sidebar-brand-row">
+          <a href="/dashboard" class="brand-logo" data-route="/dashboard">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 2C9.5 6.5 6 9 6 14a6 6 0 0 0 12 0c0-3-1.5-5.5-3-7.5-.5 2-2 3-3 3 0-2.5 1-5 0-7.5z" />
+            </svg>
+            <span>Seline Ads</span>
+          </a>
+          <button type="button" id="btn-close-mobile-sidebar" class="sidebar-mobile-close" aria-label="Đóng menu">
+            Đóng
           </button>
-          <button type="button" class="btn-outline-cyan" onclick="openAddProjectModal()">
-            Bước 2: + Tạo dự án mới (Nối với TK Ads)
+        </div>
+
+        <div class="sidebar-workspace-box">
+          <select id="global-project-select" class="seline-select sidebar-project-select" aria-label="Chuyển không gian hoặc dự án">
+            <option value="">-- Chưa có dự án --</option>
+          </select>
+        </div>
+
+        <nav class="sidebar-nav" aria-label="Danh mục chức năng">
+          <div class="sidebar-section">
+            <div class="sidebar-section-label">Giám sát</div>
+            <a href="/dashboard" class="sidebar-nav-link" data-route="/dashboard">
+              <span data-icon="dashboard" data-icon-size="15"></span>
+              <span>Tổng quan</span>
+            </a>
+            <a href="/accounts" class="sidebar-nav-link" data-route="/accounts">
+              <span data-icon="users" data-icon-size="15"></span>
+              <span>Tài khoản &amp; Dự án</span>
+            </a>
+          </div>
+
+          <div class="sidebar-section">
+            <div class="sidebar-section-label">Báo cáo</div>
+            <a href="/reports" class="sidebar-nav-link" data-route="/reports">
+              <span data-icon="file-text" data-icon-size="15"></span>
+              <span>Xuất PDF</span>
+            </a>
+            <a href="/batch" class="sidebar-nav-link" data-route="/batch">
+              <span data-icon="package" data-icon-size="15"></span>
+              <span class="flex-1 truncate">Báo cáo hàng loạt</span>
+              <span id="nav-batch-pending-pill" class="nav-badge" hidden>0</span>
+            </a>
+            <a href="/history" class="sidebar-nav-link" data-route="/history">
+              <span data-icon="clock" data-icon-size="15"></span>
+              <span>Lịch sử</span>
+            </a>
+          </div>
+
+          <div class="sidebar-section">
+            <div class="sidebar-section-label">Dự án ghim nhanh</div>
+            <div id="sidebar-projects-list" class="sidebar-projects-list" role="navigation" aria-label="Dự án ghim nhanh"></div>
+          </div>
+        </nav>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="sidebar-status-box">
+          <div class="sidebar-status-row">
+            <span class="status-dot ok" aria-hidden="true"></span>
+            <span class="font-medium text-ink-black">SQLite · Read-Only</span>
+          </div>
+          <div class="sidebar-meta-row">
+            <span id="top-accounts-count-label" class="num">0 TK Ads · 0 dự án</span>
+            <span id="footer-db-meta" class="num"></span>
+          </div>
+        </div>
+
+        <div class="sidebar-quick-actions">
+          <button type="button" class="btn-ghost btn-sm flex-1" id="btn-nav-add-project">Tạo dự án</button>
+          <button type="button" class="btn-ghost btn-sm flex-1" id="btn-nav-add-account">Thêm TK</button>
+        </div>
+
+        <div class="sidebar-utility-links">
+          <button type="button" class="sidebar-utility-btn" id="btn-nav-help" title="Xem hướng dẫn lấy Cookie &amp; sử dụng">
+            Hướng dẫn
           </button>
-          <button type="button" class="btn-ghost" onclick="openLoginGuideModal()">
-            ? Xem hướng dẫn lấy Cookie
+          <span class="text-stone-muted" aria-hidden="true">·</span>
+          <button type="button" class="sidebar-utility-btn" id="btn-footer-history">
+            Lưu trữ
           </button>
         </div>
       </div>
+    </aside>
 
-      <!-- ACTIVE PROJECT MONITOR DASHBOARD -->
-      <div id="monitor-active-content" class="floating-dashboard-preview">
-        <div class="floating-inner-frame">
-          <!-- Monitor Top Header -->
-          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; flex-wrap: wrap; gap: 12px;">
-            <div>
-              <div class="caption-text">BẢNG GIÁM SÁT HIỆU QUẢ QUẢNG CÁO · ĐỐI CHIẾU TĂNG / GIẢM THEO KỲ ĐÃ CHỌN</div>
-              <h2 class="subheading" style="margin-top: 4px;" id="monitor-project-title">
-                Chưa chọn dự án
-              </h2>
-            </div>
+    <!-- Main Content Column -->
+    <div class="app-main flex-1 min-w-0 flex flex-col bg-stone-canvas">
+      <!-- Slim 52px Single-Row Contextual Topbar -->
+      <header
+        id="app-topbar"
+        class="app-topbar no-print sticky top-0 z-30 h-[52px] bg-pure-white/95 backdrop-blur border-b border-stone-border px-6 flex items-center justify-between gap-4"
+      >
+        <div class="topbar-left flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            id="btn-mobile-sidebar"
+            class="mobile-menu-btn"
+            aria-label="Mở menu điều hướng"
+            aria-expanded="false"
+            aria-controls="app-sidebar"
+          >
+            <span class="mobile-menu-bars" aria-hidden="true"></span>
+          </button>
+          <h1 id="topbar-breadcrumb" class="topbar-breadcrumb truncate">Tổng quan hệ thống</h1>
+        </div>
 
-            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-              <span class="status-tag active" id="monitor-linked-account-badge">
-                Chưa nối tài khoản Ads
-              </span>
-              <button type="button" class="btn-outline-cyan btn-sm" onclick="openReportPickerModal()">
-                📄 Chọn dự án báo cáo (Giờ &amp; Ngày)
-              </button>
-              <button type="button" class="btn-outline-cyan btn-sm" onclick="openCreateBatchModal()">
-                📦 Báo cáo hàng loạt (ZIP)
-              </button>
-              <button type="button" class="btn-ghost btn-sm" id="btn-change-linked-account" onclick="openLinkProjectModal()">
-                Đổi tài khoản Ads nối
-              </button>
-              <button type="button" class="btn-ghost btn-sm" onclick="openAddProjectModal()">
-                + Tạo dự án khác
-              </button>
-              <span class="status-tag" id="monitor-draft-badge">
-                Bản nháp: Mới
-              </span>
-            </div>
-          </div>
+        <!-- Contextual Period Popover & Primary Sync CTA (Shown ONLY on /dashboard and /projects/:id) -->
+        <div class="topbar-tools flex items-center gap-2.5 shrink-0" id="global-filter-bar" hidden>
+          <span class="topbar-sync-meta hidden md:inline-flex items-center gap-1.5 text-[13px] text-warm-gray">
+            <span>Quét:</span>
+            <strong id="last-sync-label" class="font-medium text-ink-black num">Chưa quét</strong>
+          </span>
 
-          <!-- VIEW SCOPE SWITCHER: XEM TỔNG (TẤT CẢ DỰ ÁN) HOẶC TỪNG DỰ ÁN CỤ THỂ -->
-          <div class="scope-switcher-bar" id="monitor-scope-bar">
-            <!-- Populated dynamically by app.js -->
-          </div>
-
-          <!-- ==============================================================
-               SÀN CHỨNG KHOÁN ADS ĐA TÀI KHOẢN & ĐA DỰ ÁN (GLOBAL STOCK-MARKET BOARD)
-               ============================================================== -->
-          <div class="stock-ticker-strip" id="global-stock-ticker-strip" title="Bảng điện tử chạy ngang gom toàn bộ Chiến dịch trên tất cả Tài khoản Ads & Dự án">
-            <!-- Populated dynamically by app.js -->
-          </div>
-
-          <div class="two-col-grid" style="margin-bottom: 24px;">
-            <!-- Left: TOP GAINERS / POSITIVE CAMPAIGNS (GREEN) ACROSS ALL ACCOUNTS & PROJECTS -->
-            <div class="flat-card radar-card-positive" style="box-shadow: none;">
-              <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; gap: 8px; flex-wrap: wrap;">
-                <div>
-                  <div class="caption-text" id="radar-positive-caption" style="color: var(--color-positive-green); font-weight: 700;">
-                    BẢNG ĐIỆN TỬ TOÀN HỆ THỐNG (GOM TẤT CẢ TÀI KHOẢN &amp; DỰ ÁN) · MÃ TĂNG TRƯỞNG XANH
-                  </div>
-                  <h3 style="font-size: 15px; font-weight: 600; color: var(--color-positive-green); margin-top: 2px;">
-                    ▲ TOP CAMP CHỈ SỐ TỐT (Khoe khách · CTR cao · CPC/CPM rẻ · Có KQ)
-                  </h3>
-                </div>
-                <span class="delta-pill positive" id="positive-camps-count">0 mã xanh</span>
-              </div>
-              <div class="table-wrapper rounded-all" style="border-color: var(--color-positive-green-border);">
-                <table class="stock-board-table">
-                  <thead style="background: #dcfce7; color: #15803d;">
-                    <tr>
-                      <th>Mã / Dự án / TK Ads</th>
-                      <th>Nhóm quảng cáo / Chiến dịch</th>
-                      <th class="text-right">Chỉ số điểm sáng</th>
-                      <th class="text-right">CPC / CTR</th>
-                      <th class="text-right">Chi tiêu</th>
-                    </tr>
-                  </thead>
-                  <tbody id="positive-campaigns-list">
-                    <!-- Rendered by JS -->
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            <!-- Right: TOP LOSERS / WARNING CAMPAIGNS (RED) ACROSS ALL ACCOUNTS & PROJECTS -->
-            <div class="flat-card radar-card-negative" style="box-shadow: none;">
-              <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; gap: 8px; flex-wrap: wrap;">
-                <div>
-                  <div class="caption-text" id="radar-negative-caption" style="color: var(--color-negative-red); font-weight: 700;">
-                    BẢNG ĐIỆN TỬ TOÀN HỆ THỐNG (GOM TẤT CẢ TÀI KHOẢN &amp; DỰ ÁN) · MÃ CẢNH BÁO ĐỎ
-                  </div>
-                  <h3 style="font-size: 15px; font-weight: 600; color: var(--color-negative-red); margin-top: 2px;">
-                    ▼ TOP CAMP CHỈ SỐ TIÊU CỰC (CPC/CP-KQ đắt · CTR thấp · Tắt/Kẹt phân phối)
-                  </h3>
-                </div>
-                <span class="delta-pill negative" id="negative-camps-count">0 mã đỏ</span>
-              </div>
-              <div class="table-wrapper rounded-all" style="border-color: var(--color-negative-red-border);">
-                <table class="stock-board-table">
-                  <thead style="background: #fee2e2; color: #b91c1c;">
-                    <tr>
-                      <th>Mã / Dự án / TK Ads</th>
-                      <th>Nhóm quảng cáo / Chiến dịch</th>
-                      <th class="text-right">Cảnh báo rủi ro</th>
-                      <th class="text-right">CPC / CTR</th>
-                      <th class="text-right">Chi tiêu</th>
-                    </tr>
-                  </thead>
-                  <tbody id="negative-campaigns-list">
-                    <!-- Rendered by JS -->
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-
-          <!-- 6 Core Metrics of Current Scope (All Projects Total or Specific Project) -->
-          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; flex-wrap: wrap; gap: 8px;">
-            <div class="caption-text" id="monitor-kpi-section-label" style="color: var(--color-ink-black); font-weight: 600;">
-              CHỈ SỐ TỔNG HỢP &amp; BÁO CÁO BIỂU ĐỒ TRỰC QUAN
-            </div>
-            <button type="button" class="btn-outline-cyan btn-sm" onclick="scrollToChartsSection()">
-              📊 Xem Báo cáo Biểu đồ ngay bên dưới ↓
+          <div class="date-popover-anchor relative">
+            <button
+              type="button"
+              class="btn-ghost date-popover-trigger"
+              id="btn-date-popover"
+              aria-haspopup="dialog"
+              aria-expanded="false"
+              aria-controls="date-filter-popover"
+            >
+              <span data-icon="calendar" data-icon-size="14"></span>
+              <span id="active-date-range-label" class="num font-medium">—</span>
+              <span class="popover-caret" aria-hidden="true"></span>
             </button>
-          </div>
-          <div class="kpi-grid" id="monitor-kpi-grid">
-            <!-- Rendered dynamically by app.js -->
-          </div>
 
-          <!-- ==============================================================
-               HỆ THỐNG BÁO CÁO BIỂU ĐỒ TRỰC QUAN (VISUAL ANALYTICS CHARTS)
-               ============================================================== -->
-          <div class="flat-card" id="section-visual-charts" style="box-shadow: none; margin-bottom: 24px; border: 1.5px solid var(--color-cyan-edge);">
-            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; flex-wrap: wrap; gap: 12px;">
-              <div>
-                <div class="caption-text" style="color: var(--color-cyan-edge); font-weight: 700;">📊 BÁO CÁO BIỂU ĐỒ TRỰC QUAN (VISUAL ANALYTICS CHARTS)</div>
-                <h3 style="font-size: 16px; font-weight: 600; color: var(--color-ink-black); margin-top: 2px;">
-                  Biểu đồ Phân tích Chi phí, Tiếp cận, Tương tác, CPC/CTR &amp; Xu hướng theo Ngày
-                </h3>
+            <div
+              id="date-filter-popover"
+              class="date-filter-popover"
+              role="dialog"
+              aria-label="Thiết lập kỳ phân tích và đối chiếu"
+              hidden
+            >
+              <div class="popover-header">
+                <span class="popover-title">Chọn kỳ ngày &amp; giờ</span>
+                <button type="button" class="btn-ghost btn-sm" id="btn-close-date-popover">Đóng</button>
               </div>
-              <div class="tab-pill-group">
-                <button type="button" class="tab-pill active" id="chart-mode-btn-campaign" onclick="setChartMode('campaign')">
-                  1. Biểu đồ So sánh các Chiến dịch
-                </button>
-                <button type="button" class="tab-pill" id="chart-mode-btn-daily" onclick="setChartMode('daily')">
-                  2. Biểu đồ Xu hướng theo Ngày
-                </button>
-                <button type="button" class="tab-pill" id="chart-mode-btn-compare" onclick="setChartMode('compare')">
-                  3. Biểu đồ Kỳ này vs Kỳ so sánh
-                </button>
-              </div>
-            </div>
 
-            <div class="two-col-grid" id="visual-charts-container">
-              <!-- Populated dynamically with SVG charts by app.js -->
-            </div>
-          </div>
-
-          <!-- ALL-PROJECTS SUMMARY BREAKDOWN CARD (Shown in Xem Tổng mode) -->
-          <div class="flat-card" id="all-projects-summary-card" style="box-shadow: none; margin-bottom: 20px; display: none;">
-            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; flex-wrap: wrap; gap: 8px;">
-              <div>
-                <div class="caption-text" style="color: var(--color-cyan-edge); font-weight: 700;">TỔNG HỢP TỪNG DỰ ÁN TRONG HỆ THỐNG</div>
-                <h3 style="font-size: 15px; font-weight: 600; color: var(--color-ink-black); margin-top: 2px;">
-                  So sánh nhanh chỉ số từng Dự án (Nhấn vào dự án để lọc riêng bảng dữ liệu)
-                </h3>
-              </div>
-              <span class="status-tag active" id="all-projects-summary-badge">0 dự án</span>
-            </div>
-            <div class="table-wrapper rounded-all">
-              <table class="seline-table">
-                <thead>
-                  <tr>
-                    <th>Dự án</th>
-                    <th>Tài khoản Ads nối</th>
-                    <th class="text-right">Số chiến dịch</th>
-                    <th class="text-right">Tin nhắn</th>
-                    <th class="text-right">GMV (ROAS)</th>
-                    <th class="text-right">Tương tác</th>
-                    <th class="text-right">Tiếp cận</th>
-                    <th class="text-right">CPC TB</th>
-                    <th class="text-right">Chi tiêu</th>
-                    <th class="text-right">Thao tác</th>
-                  </tr>
-                </thead>
-                <tbody id="all-projects-summary-tbody">
-                  <!-- Populated dynamically by app.js -->
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          <!-- Detailed Campaign & Ad Group Table Controls -->
-          <div style="display: flex; align-items: flex-end; justify-content: space-between; margin-bottom: 12px; flex-wrap: wrap; gap: 12px;">
-            <div>
-              <h3 style="font-size: 15px; font-weight: 600; color: var(--color-ink-black);" id="general-table-heading">
-                Bảng dữ liệu chung Chiến dịch &amp; Nhóm quảng cáo (Chỉ đọc / Không chỉnh sửa tay)
-              </h3>
-              <p style="font-size: 12px; color: var(--color-warm-gray);">
-                Chuyển nhanh giữa <strong>Xem Tổng (Tất cả dự án)</strong> và <strong>Từng dự án cụ thể</strong> ngay bên dưới. Các chỉ số được khóa cố định theo đúng bản quét từ Tài khoản Ads.
-              </p>
-            </div>
-            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-              <select id="table-project-scope-select" class="seline-select" style="width: auto; min-width: 195px; font-weight: 500;" onchange="onSelectMonitorScope(this.value)" title="Lọc bảng dữ liệu theo Tổng tất cả dự án hoặc từng dự án cụ thể">
-                <option value="__ALL__">📊 Xem Tổng (Tất cả dự án)</option>
-              </select>
-              <input type="search" id="table-search-input" class="seline-input" style="width: 210px;" placeholder="Tìm dự án, chiến dịch, nhóm QC..." oninput="renderMonitorDashboard()" />
-              <select id="table-status-filter" class="seline-select" style="width: auto;" onchange="renderMonitorDashboard()">
-                <option value="all">Tất cả trạng thái</option>
-                <option value="active" selected>Đang hoạt động</option>
-                <option value="paused">Đang tắt</option>
-                <option value="completed">Đã hoàn tất</option>
-                <option value="review">Đang xét duyệt</option>
-              </select>
-              <label class="btn-outline-cyan btn-sm" id="btn-import-csv-label" style="cursor: pointer;" title="Tải file CSV xuất từ Meta Ads Manager lên hệ thống">
-                <span>📥 Tải file CSV từ Ads Manager</span>
-                <input type="file" accept=".csv,.txt,.json" style="display: none;" onchange="handleImportAdsCSV(event)" />
-              </label>
-              <button type="button" class="btn-ghost btn-sm" onclick="switchTab('archives')">
-                Xem Lịch sử Bản quét (<span id="snapshot-count-badge">0</span>)
-              </button>
-            </div>
-          </div>
-
-          <!-- Quick Scope Pill Bar directly above the General Table -->
-          <div class="scope-switcher-bar compact" id="general-table-scope-bar">
-            <!-- Populated dynamically by app.js -->
-          </div>
-
-          <!-- Column Customizer Strip (Like FB Ads "Cột: Hiệu quả và lượt nhấp") -->
-          <div class="column-toggle-bar">
-            <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-              <span style="font-size: 11.5px; font-weight: 600; color: var(--color-ink-black); margin-right: 4px;">Cột hiển thị:</span>
-              <label class="col-chip"><input type="checkbox" checked onchange="toggleTableCol('campaign', this.checked)" /> Tên chiến dịch</label>
-              <label class="col-chip"><input type="checkbox" checked onchange="toggleTableCol('attribution', this.checked)" /> Cài đặt ghi nhận / Loại KQ</label>
-              <label class="col-chip"><input type="checkbox" checked onchange="toggleTableCol('budget', this.checked)" /> Ngân sách</label>
-              <label class="col-chip"><input type="checkbox" checked onchange="toggleTableCol('messages', this.checked)" /> Tin nhắn (Kết quả)</label>
-              <label class="col-chip"><input type="checkbox" checked onchange="toggleTableCol('gmv', this.checked)" /> GMV (Doanh thu)</label>
-              <label class="col-chip"><input type="checkbox" checked onchange="toggleTableCol('roas', this.checked)" /> ROAS</label>
-              <label class="col-chip"><input type="checkbox" checked onchange="toggleTableCol('engagement', this.checked)" /> Tương tác</label>
-              <label class="col-chip"><input type="checkbox" checked onchange="toggleTableCol('reach', this.checked)" /> Tiếp cận</label>
-              <label class="col-chip"><input type="checkbox" checked onchange="toggleTableCol('impressions', this.checked)" /> Hiển thị</label>
-              <label class="col-chip"><input type="checkbox" checked onchange="toggleTableCol('cpc', this.checked)" /> CPC</label>
-              <label class="col-chip"><input type="checkbox" checked onchange="toggleTableCol('ctr', this.checked)" /> CTR (%)</label>
-              <label class="col-chip"><input type="checkbox" checked onchange="toggleTableCol('cpm', this.checked)" /> CPM</label>
-              <label class="col-chip"><input type="checkbox" checked onchange="toggleTableCol('spend', this.checked)" /> Số tiền đã chi tiêu</label>
-              <label class="col-chip"><input type="checkbox" checked onchange="toggleTableCol('cpr', this.checked)" /> CP/KQ</label>
-            </div>
-          </div>
-
-          <div class="table-wrapper">
-            <table class="seline-table" id="main-metrics-table">
-              <thead id="monitor-adgroups-thead">
-                <!-- Rendered dynamically based on active columns -->
-              </thead>
-              <tbody id="monitor-adgroups-tbody">
-                <!-- Rendered by JS -->
-              </tbody>
-              <tfoot id="monitor-adgroups-tfoot">
-                <!-- Summary row rendered by JS -->
-              </tfoot>
-            </table>
-          </div>
-
-          <!-- Campaign Summary Breakdown & Sync Activity Log -->
-          <div class="two-col-grid" style="margin-top: 24px;">
-            <div class="flat-card" style="box-shadow: none;">
-              <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px;">
-                <div>
-                  <div class="caption-text">TỔNG HỢP THEO CHIẾN DỊCH (CAMPAIGN ROLLUP)</div>
-                  <div style="font-size: 14px; color: var(--color-ink-black); font-weight: 500; margin-top: 2px;">
-                    Hiệu suất GMV, CPC, Tiếp cận &amp; Chi phí theo từng Chiến dịch
-                  </div>
-                </div>
-              </div>
-              <div class="table-wrapper rounded-all">
-                <table class="seline-table">
-                  <thead>
-                    <tr>
-                      <th>Tên chiến dịch</th>
-                      <th class="text-right">Tin nhắn</th>
-                      <th class="text-right">Tiếp cận</th>
-                      <th class="text-right">CPC TB</th>
-                      <th class="text-right">GMV</th>
-                      <th class="text-right">Chi phí</th>
-                    </tr>
-                  </thead>
-                  <tbody id="campaign-rollup-tbody">
-                    <!-- Rendered by JS -->
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            <div class="flat-card" style="box-shadow: none;">
-              <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px;">
-                <div>
-                  <div class="caption-text">NHẬT KÝ CẬP NHẬT DỮ LIỆU &amp; TÌNH TRẠNG PHIÊN ĐĂNG NHẬP</div>
-                  <div style="font-size: 14px; color: var(--color-ink-black); font-weight: 500; margin-top: 2px;">
-                    Lịch sử bấm nút Cập nhật &amp; kiểm tra Cookie/Token
-                  </div>
-                </div>
-                <button type="button" class="btn-ghost btn-sm" onclick="triggerManualDataSync()">Quét mới ngay</button>
-              </div>
-              <div id="sync-logs-list" style="display: flex; flex-direction: column; gap: 10px; max-height: 190px; overflow-y: auto;">
-                <!-- Rendered by JS -->
-              </div>
-            </div>
-          </div>
-
-          <!-- Bottom Tab Pill Switcher (Seline Component) -->
-          <div style="display: flex; align-items: center; justify-content: space-between; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--color-stone-border); flex-wrap: wrap; gap: 12px;">
-            <div class="tab-pill-group">
-              <button type="button" class="tab-pill active" onclick="switchTab('monitor')">Bảng Chỉ Số &amp; Monitor</button>
-              <button type="button" class="tab-pill" onclick="switchTab('accounts')">Tài khoản Ads &amp; Dự án</button>
-              <button type="button" class="tab-pill" onclick="switchTab('report')">Bản xem trước &amp; Xuất PDF</button>
-            </div>
-            <span style="font-size: 12px; color: var(--color-ash-gray);">
-              Dữ liệu tự động lưu cục bộ · Chuẩn giao diện Seline Analytics
-            </span>
-          </div>
-        </div>
-      </div>
-    </main>
-
-    <!-- ====================================================================
-         VIEW 2: QUẢN LÝ NHIỀU TÀI KHOẢN ADS, TẠO DỰ ÁN & HƯỚNG DẪN ĐĂNG NHẬP
-         ==================================================================== -->
-    <section id="view-accounts" class="accounts-view-only" style="display: none;">
-      <div class="section-header-row">
-        <div>
-          <h2 class="section-heading">
-            Quản lý tài khoản Ads, <span class="highlight-span">tạo dự án</span> &amp; hướng dẫn đăng nhập
-          </h2>
-          <p style="margin-top: 6px; color: var(--color-warm-gray);">
-            Bạn có thể <strong>Thêm nhiều tài khoản Ads</strong> độc lập vào kho quản lý (không bắt buộc gắn dự án ngay). Khi <strong>Tạo dự án mới</strong>, hệ thống mới yêu cầu chọn tài khoản Ads để nối.
-          </p>
-        </div>
-        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-          <button type="button" class="btn-ghost" onclick="openAddAccountModal()">
-            + Thêm Tài khoản Ads (Độc lập)
-          </button>
-          <button type="button" class="btn-outline-cyan" onclick="openAddProjectModal()">
-            + Tạo Dự án mới (Bắt buộc nối TK Ads)
-          </button>
-        </div>
-      </div>
-
-      <!-- Accounts Cards List -->
-      <div style="margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between;">
-        <h3 class="subheading">1. Kho Tài khoản Quảng cáo đang quản lý</h3>
-        <button type="button" class="btn-ghost btn-sm" onclick="openAddAccountModal()">+ Thêm tài khoản Ads</button>
-      </div>
-      <div class="two-col-grid" id="accounts-cards-container" style="margin-bottom: 32px;">
-        <!-- Rendered by JS -->
-      </div>
-
-      <!-- Project <-> Ads Account Mapping Table -->
-      <div class="flat-card" style="margin-bottom: 32px;">
-        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; flex-wrap: wrap; gap: 12px;">
-          <div>
-            <div class="caption-text">QUẢN LÝ DỰ ÁN &amp; LIÊN KẾT TÀI KHOẢN ADS</div>
-            <h3 class="subheading" style="margin-top: 4px;">2. Danh sách Dự án (Mỗi dự án bắt buộc nối với 1 Tài khoản Ads)</h3>
-          </div>
-          <button type="button" class="btn-outline-cyan btn-sm" onclick="openAddProjectModal()">+ Tạo dự án mới</button>
-        </div>
-
-        <div class="table-wrapper rounded-all">
-          <table class="seline-table">
-            <thead>
-              <tr>
-                <th>Tên dự án</th>
-                <th>Tiêu đề báo cáo xuất PDF</th>
-                <th>Kỳ báo cáo đang chọn</th>
-                <th>Tài khoản Ads đang nối (Bắt buộc)</th>
-                <th>Phương thức xác thực</th>
-                <th class="text-right">GMV kỳ</th>
-                <th class="text-right">Tổng chi phí kỳ</th>
-                <th class="text-right">Thao tác</th>
-              </tr>
-            </thead>
-            <tbody id="projects-mapping-tbody">
-              <!-- Rendered by JS -->
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <!-- STEP-BY-STEP LOGIN & COOKIE GUIDE CARD -->
-      <div class="flat-card">
-        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; flex-wrap: wrap; gap: 12px;">
-          <div>
-            <div class="caption-text">CẨM NANG KẾT NỐI TÀI KHOẢN ADS AN TOÀN (HẠN CHẾ CHECKPOINT)</div>
-            <h3 class="subheading" style="margin-top: 4px;">3. Hướng dẫn chi tiết cách Lấy Cookie &amp; Tạo Dự án</h3>
-          </div>
-          <button type="button" class="btn-ghost btn-sm" onclick="openAddAccountModal()">
-            Mở khung Thêm tài khoản →
-          </button>
-        </div>
-
-        <div class="three-col-grid">
-          <!-- Step 1: Cookie Method -->
-          <div class="guide-step-card">
-            <div style="display: flex; align-items: center; gap: 8px;">
-              <span class="step-number-badge">1</span>
-              <strong style="color: var(--color-ink-black); font-size: 13.5px;">Bước 1: Lấy Cookie &amp; ID Tài khoản Ads</strong>
-            </div>
-            <p style="font-size: 12.5px; color: var(--color-warm-gray);">
-              Trong trình duyệt đang mở <strong>adsmanager.facebook.com</strong>:
-            </p>
-            <ol style="font-size: 12.5px; color: var(--color-ink-black); padding-left: 18px; display: flex; flex-direction: column; gap: 4px;">
-              <li>Nhấn <strong>F12</strong> → chọn tab <strong>Network (Mạng)</strong> → nhấn <strong>F5</strong>.</li>
-              <li>Bấm vào dòng đầu tiên <code>accounts?act=86388990...</code>.</li>
-              <li>Dãy số sau chữ <code>act=</code> chính là <strong>ID Tài khoản Ads</strong>.</li>
-              <li>Ở khung bên phải (tab <strong>Tiêu đề / Headers</strong>), tìm dòng <strong>Cookie</strong> và copy toàn bộ đoạn có <code>c_user=...; xs=...</code>.</li>
-            </ol>
-            <div class="code-snippet">act_86388990... | c_user=1000465...; xs=41%3AAJf...</div>
-          </div>
-
-          <!-- Step 2: Add Independent Account -->
-          <div class="guide-step-card">
-            <div style="display: flex; align-items: center; gap: 8px;">
-              <span class="step-number-badge">2</span>
-              <strong style="color: var(--color-ink-black); font-size: 13.5px;">Bước 2: Thêm tài khoản vào kho quản lý</strong>
-            </div>
-            <p style="font-size: 12.5px; color: var(--color-warm-gray);">
-              Thêm bao nhiêu tài khoản tùy ý mà chưa cần gắn dự án:
-            </p>
-            <ol style="font-size: 12.5px; color: var(--color-ink-black); padding-left: 18px; display: flex; flex-direction: column; gap: 4px;">
-              <li>Nhấn nút <strong>+ Thêm tài khoản Ads</strong> trên thanh công cụ.</li>
-              <li>Dán <strong>ID Tài khoản</strong> (ví dụ: <code>86388990...</code> hoặc <code>act_86388990...</code>) và đặt tên gợi nhớ.</li>
-              <li>Dán đoạn <strong>Cookie</strong> vừa copy (hoặc dùng tab Đăng nhập OAuth / Token) rồi bấm <strong>Lưu tài khoản Ads</strong>.</li>
-            </ol>
-            <div class="code-snippet">Tài khoản được lưu độc lập vào Kho quản lý</div>
-          </div>
-
-          <!-- Step 3: Create Project & Link Mandatory Account -->
-          <div class="guide-step-card">
-            <div style="display: flex; align-items: center; gap: 8px;">
-              <span class="step-number-badge">3</span>
-              <strong style="color: var(--color-ink-black); font-size: 13.5px;">Bước 3: Tạo Dự án (Bắt buộc nối TK Ads)</strong>
-            </div>
-            <p style="font-size: 12.5px; color: var(--color-warm-gray);">
-              Khi tạo dự án báo cáo, bạn bắt buộc chọn 1 tài khoản Ads từ kho:
-            </p>
-            <ol style="font-size: 12.5px; color: var(--color-ink-black); padding-left: 18px; display: flex; flex-direction: column; gap: 4px;">
-              <li>Nhấn nút <strong>+ Tạo dự án mới</strong> trên thanh điều hướng.</li>
-              <li>Nhập <strong>Tên dự án</strong> (VD: <em>MASTER PANDA</em>) và chọn <strong>Tài khoản Ads bắt buộc nối</strong>.</li>
-              <li>Chọn <strong>Mốc thời gian</strong> và nhấn <strong>Cập nhật (Quét dữ liệu mới)</strong> để lên bảng chỉ số &amp; xuất PDF.</li>
-            </ol>
-            <div class="code-snippet">Dự án ↔ Tài khoản Ads → Quét chỉ số &amp; Xuất PDF</div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ====================================================================
-         VIEW 3: BẢN XEM TRƯỚC, NHẬP ĐÁNH GIÁ NHẬN XÉT, CẬP NHẬT NHÁP & XUẤT PDF
-         ==================================================================== -->
-    <section id="view-report" style="display: none;">
-      <div class="section-header-row no-print">
-        <div>
-          <h2 class="section-heading">
-            Bản xem trước báo cáo &amp; <span class="highlight-span">phê duyệt xuất PDF</span>
-          </h2>
-          <p style="margin-top: 6px; color: var(--color-warm-gray);">
-            Admin nhập phần Tổng quan &amp; Nhận xét (Kết quả, Đánh giá, Thực hiện tối ưu), tùy chọn hiển thị thêm cột <strong>Tên chiến dịch / GMV / CPC</strong> trên PDF, bấm <strong>Cập nhật bản nháp</strong> và nhấn <strong>OK · Xuất PDF</strong>.
-          </p>
-        </div>
-        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-          <button type="button" class="btn-ghost" onclick="openReportPickerModal()">
-            📅 Chọn dự án, Giờ &amp; Ngày báo cáo
-          </button>
-          <button type="button" class="btn-ghost" onclick="saveDraftOnly()">
-            Lưu &amp; Cập nhật lại bản nháp
-          </button>
-          <button type="button" class="btn-outline-cyan" onclick="openApproveExportModal()">
-            ✓ OK · Duyệt &amp; Xuất PDF
-          </button>
-        </div>
-      </div>
-
-      <div class="studio-layout">
-        <!-- LEFT SIDEBAR: ADMIN EVALUATION & DRAFT EDITOR -->
-        <aside class="flat-card studio-editor-sidebar no-print">
-          <div style="display: flex; align-items: center; justify-content: space-between; padding-bottom: 12px; border-bottom: 1px solid var(--color-stone-border); margin-bottom: 16px;">
-            <div>
-              <div class="caption-text">BẢNG ĐIỀU KHIỂN ADMIN</div>
-              <h3 class="subheading" style="margin-top: 2px;">Chỉnh sửa Bản nháp &amp; Nhận xét</h3>
-            </div>
-            <span class="status-tag active" id="draft-status-pill">Bản nháp</span>
-          </div>
-
-          <!-- Chọn Dự án Báo cáo trực tiếp trong Studio -->
-          <div class="form-group">
-            <label class="form-label" for="edit-report-project-select">
-              <span>Dự án đang lập báo cáo *</span>
-              <button type="button" class="btn-ghost btn-sm" style="height: 22px; padding: 0 8px; font-size: 11px;" onclick="openReportPickerModal()">Mở bộ chọn nhanh</button>
-            </label>
-            <select id="edit-report-project-select" class="seline-select" onchange="onSelectReportProject(this.value)">
-              <!-- Populated by JS -->
-            </select>
-          </div>
-
-          <div class="form-group">
-            <label class="form-label" for="edit-report-title">Tiêu đề báo cáo (Trang 1)</label>
-            <input type="text" id="edit-report-title" class="seline-input" placeholder="VD: BÁO CÁO FACEBOOK ADS – MASTER PANDA" oninput="liveUpdatePreviewFromEditor()" />
-          </div>
-
-          <!-- Chọn Ngày & Giờ của kỳ báo cáo -->
-          <div style="background: var(--color-stone-canvas); border: 1px solid var(--color-stone-border); border-radius: 8px; padding: 10px 12px; margin-bottom: 14px;">
-            <div style="font-size: 11.5px; font-weight: 600; color: var(--color-ink-black); margin-bottom: 8px;">
-              🕒 Chọn Ngày &amp; Giờ cho Báo cáo
-            </div>
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px;">
-              <div>
-                <label style="display: block; font-size: 11px; color: var(--color-warm-gray); margin-bottom: 3px;" for="edit-start-date">Từ ngày</label>
-                <input type="date" id="edit-start-date" class="seline-input" style="padding: 5px 8px; font-size: 12px;" onchange="onReportDateTimeChange()" />
-              </div>
-              <div>
-                <label style="display: block; font-size: 11px; color: var(--color-warm-gray); margin-bottom: 3px;" for="edit-start-time">Từ giờ</label>
-                <input type="time" id="edit-start-time" class="seline-input" style="padding: 5px 8px; font-size: 12px;" value="00:00" onchange="onReportDateTimeChange()" />
-              </div>
-            </div>
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px;">
-              <div>
-                <label style="display: block; font-size: 11px; color: var(--color-warm-gray); margin-bottom: 3px;" for="edit-end-date">Đến ngày</label>
-                <input type="date" id="edit-end-date" class="seline-input" style="padding: 5px 8px; font-size: 12px;" onchange="onReportDateTimeChange()" />
-              </div>
-              <div>
-                <label style="display: block; font-size: 11px; color: var(--color-warm-gray); margin-bottom: 3px;" for="edit-end-time">Đến giờ</label>
-                <input type="time" id="edit-end-time" class="seline-input" style="padding: 5px 8px; font-size: 12px;" value="23:59" onchange="onReportDateTimeChange()" />
-              </div>
-            </div>
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding-top: 8px; border-top: 1px dashed var(--color-stone-border);">
-              <div>
-                <label style="display: block; font-size: 11px; color: var(--color-warm-gray); margin-bottom: 3px;" for="edit-report-gen-date">Ngày lập báo cáo</label>
-                <input type="date" id="edit-report-gen-date" class="seline-input" style="padding: 5px 8px; font-size: 12px;" onchange="liveUpdatePreviewFromEditor()" />
-              </div>
-              <div>
-                <label style="display: flex; justify-content: space-between; font-size: 11px; color: var(--color-warm-gray); margin-bottom: 3px;" for="edit-report-gen-time">
-                  <span>Giờ lập báo cáo</span>
-                  <a href="#" onclick="setNowForEditorReportTime(); return false;" style="color: var(--color-cyan-edge); text-decoration: none; font-weight: 500;">Hiện tại</a>
-                </label>
-                <input type="time" id="edit-report-gen-time" class="seline-input" style="padding: 5px 8px; font-size: 12px;" onchange="liveUpdatePreviewFromEditor()" />
-              </div>
-            </div>
-          </div>
-
-          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
-            <div class="form-group">
-              <label class="form-label" for="edit-report-dates">Hiển thị Kỳ báo cáo trên PDF</label>
-              <input type="text" id="edit-report-dates" class="seline-input" placeholder="23/11/2026 00:00 – 26/11/2026 23:59" oninput="liveUpdatePreviewFromEditor()" />
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="edit-linked-account">Tài khoản Ads nối *</label>
-              <select id="edit-linked-account" class="seline-select" onchange="liveUpdatePreviewFromEditor()">
-                <!-- Populated by JS -->
-              </select>
-            </div>
-          </div>
-
-          <div class="form-group">
-            <label class="form-label" for="edit-vat-note">Ghi chú thuế VAT</label>
-            <input type="text" id="edit-vat-note" class="seline-input" value="Chi phí quảng cáo chưa gồm VAT 10%." oninput="liveUpdatePreviewFromEditor()" />
-          </div>
-
-          <!-- TỰ CHỌN NHÓM QUẢNG CÁO / QUẢNG CÁO LẺ ĐƯA VÀO BÁO CÁO (3 TẦNG) -->
-          <div class="report-camp-picker-box" id="report-campaign-picker-box">
-            <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 8px; flex-wrap: wrap;">
-              <span style="font-size: 12px; font-weight: 600; color: var(--color-ink-black);">
-                🎯 Chọn Nhóm QC / Quảng cáo đưa vào PDF
-              </span>
-              <span class="status-tag active" id="report-camp-selected-badge" style="font-size: 11px;">0/0 mục</span>
-            </div>
-            <div class="picker-mode-tabs" id="report-picker-mode-tabs">
-              <button type="button" class="picker-mode-btn active" id="report-mode-btn-tree" onclick="setSingleReportPickerMode('tree')">
-                📂 Theo cây Nhóm QC ▸ QC con
-              </button>
-              <button type="button" class="picker-mode-btn" id="report-mode-btn-direct_ad" onclick="setSingleReportPickerMode('direct_ad')">
-                📄 Chọn trực tiếp Quảng cáo
-              </button>
-            </div>
-            <input type="search" id="report-camp-search" class="seline-input" style="padding: 5px 9px; font-size: 12px; margin-bottom: 7px;" placeholder="Tìm tên Page / chiến dịch / nhóm QC / quảng cáo..." oninput="renderReportCampaignSelector()" />
-            <div style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-bottom: 8px;">
-              <button type="button" class="btn-ghost btn-sm" style="height: 24px; padding: 0 8px; font-size: 11px;" onclick="selectReportCampaignsByPreset('active')">🟢 Chỉ đang hoạt động</button>
-              <button type="button" class="btn-ghost btn-sm" style="height: 24px; padding: 0 8px; font-size: 11px;" onclick="selectReportCampaignsByPreset('spend')">💰 Có chi tiêu</button>
-              <button type="button" class="btn-ghost btn-sm" style="height: 24px; padding: 0 8px; font-size: 11px;" onclick="selectReportCampaignsByPreset('all_visible')">✓ Chọn hết</button>
-              <button type="button" class="btn-ghost btn-sm" style="height: 24px; padding: 0 8px; font-size: 11px;" onclick="selectReportCampaignsByPreset('none_visible')">✕ Bỏ chọn</button>
-            </div>
-            <div id="report-campaigns-checklist" class="report-camp-checklist">
-              <!-- Populated dynamically by app.js -->
-            </div>
-          </div>
-
-          <div style="margin: 18px 0 12px; padding-top: 14px; border-top: 1px solid var(--color-stone-border); display: flex; align-items: center; justify-content: space-between;">
-            <span style="font-size: 13px; font-weight: 600; color: var(--color-ink-black);">
-              Tổng quan &amp; nhận xét của Admin
-            </span>
-            <button type="button" class="btn-ghost btn-sm" onclick="autoGenerateEvaluation()" title="Tự động tổng hợp từ số liệu bảng">
-              Tự động gợi ý
-            </button>
-          </div>
-
-          <div class="form-group">
-            <label class="form-label" for="edit-eval-ketqua">
-              <span>1. KẾT QUẢ:</span>
-              <span style="font-size: 11px; color: var(--color-ash-gray);">Tổng tin nhắn, CP/KQ &amp; GMV</span>
-            </label>
-            <textarea id="edit-eval-ketqua" class="seline-textarea" style="min-height: 54px;" placeholder="Nhập tổng kết quả đạt được..." oninput="liveUpdatePreviewFromEditor()"></textarea>
-          </div>
-
-          <div class="form-group">
-            <label class="form-label" for="edit-eval-danhgia">
-              <span>2. ĐÁNH GIÁ:</span>
-              <span style="font-size: 11px; color: var(--color-ash-gray);">Nhóm quảng cáo hiệu quả nhất</span>
-            </label>
-            <textarea id="edit-eval-danhgia" class="seline-textarea" placeholder="Nhập đánh giá chi tiết các nhóm quảng cáo..." oninput="liveUpdatePreviewFromEditor()"></textarea>
-          </div>
-
-          <div class="form-group">
-            <label class="form-label" for="edit-eval-toiuu">
-              <span>3. THỰC HIỆN TỐI ƯU:</span>
-              <span style="font-size: 11px; color: var(--color-ash-gray);">Kế hoạch tắt/bật nhóm</span>
-            </label>
-            <textarea id="edit-eval-toiuu" class="seline-textarea" placeholder="Nhập hướng tối ưu tiếp theo..." oninput="liveUpdatePreviewFromEditor()"></textarea>
-          </div>
-
-          <div style="padding-top: 12px; border-top: 1px solid var(--color-stone-border); display: flex; flex-direction: column; gap: 9px;">
-            <div style="font-size: 11.5px; font-weight: 600; color: var(--color-ink-black);">Cấu hình bảng trong bản in PDF:</div>
-            <div style="display: flex; flex-direction: column; gap: 4px;">
-              <label style="font-size: 11.5px; color: var(--color-warm-gray);" for="toggle-pdf-row-level">Cấp dòng hiển thị trên bảng PDF (Trang 1, 2, 3):</label>
-              <select id="toggle-pdf-row-level" class="seline-select" style="font-size: 12px; padding: 5px 8px;" onchange="onChangeSingleReportRowLevel(this.value)">
-                <option value="adset" selected>📁 Theo Nhóm quảng cáo (gom các QC con đã chọn)</option>
-                <option value="ad">📄 Theo từng Quảng cáo lẻ</option>
-              </select>
-            </div>
-            <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--color-ink-black); cursor: pointer;">
-              <input type="checkbox" id="toggle-pdf-active-only" checked onchange="onTogglePdfActiveOnly()" />
-              <span><strong>Chỉ hiện quảng cáo đang hoạt động</strong> (ẩn mục đang tắt)</span>
-            </label>
-            <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--color-ink-black); cursor: pointer;">
-              <input type="checkbox" id="toggle-pdf-extended-cols" onchange="renderReportPreview()" />
-              <span>Hiển thị thêm cột <strong>Chiến dịch, CPC &amp; GMV</strong> ở Trang 1</span>
-            </label>
-            <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--color-ink-black); cursor: pointer;">
-              <input type="checkbox" id="toggle-page2-meta" checked onchange="renderReportPreview()" />
-              <span>Bao gồm Trang 2: Ảnh dữ liệu từ Meta Ads Manager</span>
-            </label>
-            <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--color-ink-black); cursor: pointer;">
-              <input type="checkbox" id="toggle-page3-daily" checked onchange="renderReportPreview()" />
-              <span>Bao gồm Trang 3: Bảng Số liệu hàng ngày</span>
-            </label>
-          </div>
-
-          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 20px;">
-            <button type="button" class="btn-ghost" style="justify-content: center;" onclick="saveDraftOnly()">
-              Cập nhật bản nháp
-            </button>
-            <button type="button" class="btn-outline-cyan" style="justify-content: center;" onclick="openApproveExportModal()">
-              ✓ Nhấn OK Xuất PDF
-            </button>
-          </div>
-        </aside>
-
-        <!-- RIGHT PANEL: LIVE A4 PREVIEW MATCHING MASTER_PANDA_27-11.pdf -->
-        <div class="pdf-preview-shell">
-          <div class="pdf-toolbar-controls no-print" style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--color-stone-border); flex-wrap: wrap; gap: 10px;">
-            <div style="display: flex; align-items: center; gap: 8px;">
-              <span class="caption-text">BẢN XEM TRƯỚC TRỰC TIẾP (LIVE A4 PREVIEW · CHỈ SỐ KHÓA CỐ ĐỊNH)</span>
-              <span class="status-tag" id="preview-account-indicator">Chưa chọn dự án</span>
-            </div>
-            <div style="display: flex; align-items: center; gap: 8px;">
-              <button type="button" class="btn-ghost btn-sm" onclick="switchTab('archives')">
-                Kho Báo cáo PDF đã in (<span id="printed-count-badge">0</span>)
-              </button>
-            </div>
-          </div>
-
-          <!-- A4 DOCUMENT CANVAS -->
-          <div class="pdf-a4-sheet" id="pdf-printable-area">
-            <!-- Populated by renderReportPreview() -->
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ====================================================================
-         VIEW 4: BÁO CÁO HÀNG LOẠT ĐA DỰ ÁN (NHÁP -> CHỜ DUYỆT -> ADMIN NHẬN XÉT -> XUẤT ZIP)
-         ==================================================================== -->
-    <section id="view-batch" class="no-print" style="display: none;">
-      <div class="section-header-row">
-        <div>
-          <h2 class="section-heading">
-            Báo cáo hàng loạt đa dự án &amp; <span class="highlight-span">duyệt xuất file ZIP</span>
-          </h2>
-          <p style="margin-top: 6px; color: var(--color-warm-gray);">
-            Quy trình 4 bước: <strong>1. Chọn danh sách dự án &amp; ngày giờ</strong> → <strong>2. Tạo danh sách bản nháp</strong> → <strong>3. Chuyển Chờ duyệt để Admin nhập nhận xét &amp; duyệt OK</strong> → <strong>4. Xuất file ZIP gồm PDF của toàn bộ dự án</strong>.
-          </p>
-        </div>
-        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-          <button type="button" class="btn-primary" onclick="openCreateBatchModal()">
-            + Tạo đợt báo cáo hàng loạt mới
-          </button>
-        </div>
-      </div>
-
-      <!-- Empty state when no batch has been created yet -->
-      <div id="batch-empty-state" class="flat-card" style="text-align: center; padding: 48px 24px; margin-bottom: 24px;">
-        <div class="caption-text">QUY TRÌNH BÁO CÁO HÀNG LOẠT · LƯU TRỮ TRONG SQLITE</div>
-        <h3 class="subheading" style="margin-top: 8px;">Chưa có đợt báo cáo hàng loạt nào</h3>
-        <p style="max-width: 600px; margin: 10px auto 22px; color: var(--color-warm-gray); font-size: 13.5px;">
-          Nhấn nút bên dưới để chọn nhiều dự án cùng lúc (VD: <em>TEST IZI HOME, CHÂU PHẠM, LEA...</em>), chọn khoảng ngày &amp; giờ báo cáo, tạo thành danh sách bản nháp, chuyển sang trạng thái <strong>Chờ duyệt</strong> để Admin nhập nhận xét rồi xuất trọn bộ ra 1 file <strong>.ZIP</strong>.
-        </p>
-        <button type="button" class="btn-outline-cyan" onclick="openCreateBatchModal()">
-          📦 Bắt đầu tạo đợt báo cáo hàng loạt
-        </button>
-      </div>
-
-      <!-- Batch History Strip + Active Batch Workspace -->
-      <div id="batch-active-container" style="display: none;">
-        <!-- List of Batch Jobs -->
-        <div class="flat-card" style="margin-bottom: 18px; padding: 16px 18px;">
-          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; flex-wrap: wrap; gap: 8px;">
-            <div class="caption-text">DANH SÁCH CÁC ĐỢT BÁO CÁO HÀNG LOẠT ĐÃ TẠO</div>
-            <span class="status-tag" id="batch-total-count-badge">0 đợt báo cáo</span>
-          </div>
-          <div id="batch-selector-list" style="display: flex; gap: 10px; flex-wrap: wrap;">
-            <!-- Populated by app.js -->
-          </div>
-        </div>
-
-        <!-- Active Batch Workspace -->
-        <div class="flat-card" id="batch-workspace-card">
-          <!-- Batch Header + 4-Step Workflow Status -->
-          <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding-bottom: 16px; border-bottom: 1px solid var(--color-stone-border); margin-bottom: 16px;">
-            <div>
-              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                <span class="caption-text">ĐỢT BÁO CÁO ĐANG XỬ LÝ</span>
-                <span class="status-tag" id="active-batch-status-badge">📝 Nháp</span>
-              </div>
-              <h3 class="subheading" id="active-batch-title" style="margin-top: 4px; font-weight: 600;">—</h3>
-              <div id="active-batch-meta" style="font-size: 12.5px; color: var(--color-warm-gray); margin-top: 4px;">—</div>
-            </div>
-
-            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-              <button type="button" class="btn-ghost btn-sm" onclick="moveAllBatchItemsToPending()">
-                ⏳ Chuyển tất cả sang Chờ duyệt
-              </button>
-              <button type="button" class="btn-ghost btn-sm" onclick="autoGenerateAllBatchEvaluations()">
-                ✨ Tự động gợi ý nhận xét tất cả
-              </button>
-              <button type="button" class="btn-ghost btn-sm" onclick="approveAllBatchItems()">
-                ✓ Duyệt OK tất cả
-              </button>
-              <button type="button" class="btn-primary" id="btn-export-batch-zip" onclick="exportActiveBatchZip()">
-                📦 Xuất file ZIP (PDF các dự án)
-              </button>
-              <button type="button" class="btn-ghost btn-sm" onclick="deleteActiveBatch()" title="Xóa đợt báo cáo này">
-                Xóa đợt
-              </button>
-            </div>
-          </div>
-
-          <!-- 4-Stage Stepper + Progress Bar -->
-          <div class="batch-stepper-row" id="batch-stepper-row">
-            <!-- Populated dynamically by app.js -->
-          </div>
-
-          <!-- Filter Pills & PDF Export Options -->
-          <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 14px; background: var(--color-stone-canvas); border: 1px solid var(--color-stone-border); border-radius: 10px; margin-bottom: 18px;">
-            <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;" id="batch-item-filter-pills">
-              <!-- Populated by app.js -->
-            </div>
-            <div style="display: flex; align-items: center; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--color-ink-black);">
-              <label style="display: inline-flex; align-items: center; gap: 5px;">
-                <span style="font-weight: 600;">Bảng PDF:</span>
-                <select id="batch-opt-row-level" class="seline-select" style="width: auto; font-size: 11.5px; padding: 3px 8px;" onchange="updateBatchExportOptions()">
-                  <option value="adset" selected>📁 Theo Nhóm QC</option>
-                  <option value="ad">📄 Từng Quảng cáo lẻ</option>
+              <div class="popover-section">
+                <label class="form-label" for="fb-date-preset">Khoảng thời gian nhanh</label>
+                <select id="fb-date-preset" class="seline-select" aria-label="Chọn khoảng thời gian nhanh">
+                  <option value="today">Hôm nay</option>
+                  <option value="yesterday">Hôm qua</option>
+                  <option value="last_3d">3 ngày qua</option>
+                  <option value="last_7d" selected>7 ngày qua</option>
+                  <option value="last_14d">14 ngày qua</option>
+                  <option value="last_30d">30 ngày qua</option>
+                  <option value="this_month">Tháng này</option>
+                  <option value="may_2026">Tháng 5/2026</option>
+                  <option value="lifetime">Toàn thời gian</option>
+                  <option value="custom">Tùy chỉnh ngày &amp; giờ</option>
                 </select>
-              </label>
-              <label style="display: inline-flex; align-items: center; gap: 5px; cursor: pointer;">
-                <input type="checkbox" id="batch-opt-active-only" checked onchange="renderBatchReportsView()" />
-                <span><strong>Chỉ hiện QC đang hoạt động</strong></span>
-              </label>
-              <label style="display: inline-flex; align-items: center; gap: 5px; cursor: pointer;">
-                <input type="checkbox" id="batch-opt-extended-cols" onchange="updateBatchExportOptions()" />
-                <span>Thêm cột Chiến dịch/CPC/GMV</span>
-              </label>
-              <label style="display: inline-flex; align-items: center; gap: 5px; cursor: pointer;">
-                <input type="checkbox" id="batch-opt-page2" checked onchange="updateBatchExportOptions()" />
-                <span>Kèm Trang 2 Meta Ads</span>
-              </label>
-              <label style="display: inline-flex; align-items: center; gap: 5px; cursor: pointer;">
-                <input type="checkbox" id="batch-opt-page3" checked onchange="updateBatchExportOptions()" />
-                <span>Kèm Trang 3 Số liệu ngày</span>
-              </label>
+              </div>
+
+              <div class="popover-section">
+                <div class="popover-date-grid">
+                  <div>
+                    <label class="popover-field-label" for="fb-start-date">Từ ngày</label>
+                    <input type="date" id="fb-start-date" class="seline-input" aria-label="Từ ngày" />
+                  </div>
+                  <div>
+                    <label class="popover-field-label" for="fb-start-time">Từ giờ</label>
+                    <input type="time" id="fb-start-time" class="seline-input" value="00:00" aria-label="Từ giờ" />
+                  </div>
+                  <div>
+                    <label class="popover-field-label" for="fb-end-date">Đến ngày</label>
+                    <input type="date" id="fb-end-date" class="seline-input" aria-label="Đến ngày" />
+                  </div>
+                  <div>
+                    <label class="popover-field-label" for="fb-end-time">Đến giờ</label>
+                    <input type="time" id="fb-end-time" class="seline-input" value="23:59" aria-label="Đến giờ" />
+                  </div>
+                </div>
+              </div>
+
+              <div class="popover-section popover-divider">
+                <label class="form-label" for="fb-compare-preset">Kỳ đối chiếu so sánh</label>
+                <select id="fb-compare-preset" class="seline-select" aria-label="Chọn kỳ đối chiếu">
+                  <option value="prev_period" selected>Kỳ liền trước</option>
+                  <option value="prev_month">Tháng liền trước</option>
+                  <option value="custom_compare">Tùy chỉnh kỳ SS</option>
+                </select>
+                <div class="popover-compare-grid">
+                  <div>
+                    <label class="popover-field-label" for="fb-cmp-start-date">Từ ngày SS</label>
+                    <input type="date" id="fb-cmp-start-date" class="seline-input" aria-label="Kỳ so sánh từ ngày" />
+                  </div>
+                  <div>
+                    <label class="popover-field-label" for="fb-cmp-end-date">Đến ngày SS</label>
+                    <input type="date" id="fb-cmp-end-date" class="seline-input" aria-label="Kỳ so sánh đến ngày" />
+                  </div>
+                </div>
+              </div>
+
+              <div class="popover-footer">
+                <span class="muted-text">Tự động lọc ngay trên dữ liệu đã quét</span>
+                <button type="button" class="btn-ghost btn-sm" id="btn-apply-date-popover">Xong</button>
+              </div>
             </div>
           </div>
 
-          <!-- Project Items List (Inline Admin Commenting & Approval) -->
-          <div id="batch-items-list" style="display: flex; flex-direction: column; gap: 14px;">
-            <!-- Populated dynamically by app.js -->
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ====================================================================
-         VIEW 5: KHO LƯU TRỮ & QUẢN TRỊ CƠ SỞ DỮ LIỆU QUAN HỆ SQLITE (ads_monitor.db)
-         ==================================================================== -->
-    <section id="view-archives" class="no-print" style="display: none;">
-      <div class="section-header-row">
-        <div>
-          <h2 class="section-heading">
-            Cơ sở dữ liệu SQLite &amp; <span class="highlight-span">kho lưu trữ lịch sử</span>
-          </h2>
-          <p style="margin-top: 6px; color: var(--color-warm-gray);">
-            Toàn bộ dữ liệu được lưu trữ chuẩn hóa trong hệ quản trị cơ sở dữ liệu quan hệ <strong>SQLite 3 (<code>ads_monitor.db</code> · Chế độ WAL · Ràng buộc Khóa ngoại <code>FOREIGN KEY</code>)</strong> thay vì chỉ lưu tạm trên JS.
-          </p>
-        </div>
-        <div style="display: flex; gap: 8px;">
-          <button type="button" class="btn-ghost" onclick="refreshDatabaseStats()">
-            Làm mới trạng thái Database
+          <button type="button" class="btn-primary topbar-sync-btn" id="btn-manual-sync">
+            <span data-icon="refresh" data-icon-size="14"></span>
+            <span>Cập nhật số liệu</span>
           </button>
-          <button type="button" class="btn-outline-cyan" onclick="triggerManualDataSync()">
-            + Quét &amp; Ghi Bản chụp vào DB
-          </button>
         </div>
-      </div>
+      </header>
 
-      <!-- SQLITE RELATIONAL DATABASE SCHEMA & LIVE ROW COUNTS -->
-      <div class="flat-card" style="margin-bottom: 24px;">
-        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; flex-wrap: wrap; gap: 10px;">
-          <div>
-            <div class="caption-text">HỆ QUẢN TRỊ CƠ SỞ DỮ LIỆU QUAN HỆ (RELATIONAL DATABASE ENGINE)</div>
-            <h3 class="subheading" style="margin-top: 2px;">
-              Cấu trúc 8 Bảng Chuẩn hóa trong <code>ads_monitor.db</code>
-            </h3>
-          </div>
-          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-            <span class="delta-pill positive" id="db-engine-status-pill">● SQLite 3 WAL Connected</span>
-            <span class="status-tag" id="db-file-size-pill">ads_monitor.db</span>
-          </div>
-        </div>
-
-        <div class="table-wrapper rounded-all">
-          <table class="seline-table">
-            <thead>
-              <tr>
-                <th>Tên Bảng SQL (Table Name)</th>
-                <th>Khóa chính &amp; Khóa ngoại (PK / FK)</th>
-                <th>Chức năng &amp; Ràng buộc toàn vẹn dữ liệu</th>
-                <th class="text-right">Số bản ghi trong DB</th>
-              </tr>
-            </thead>
-            <tbody id="sqlite-schema-inspector-tbody">
-              <!-- Populated dynamically by app.js -->
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <div class="two-col-grid">
-        <!-- LEFT: SAVED SCAN SNAPSHOTS -->
-        <div class="flat-card">
-          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px;">
-            <div>
-              <div class="caption-text">LƯU TRỮ DỮ LIỆU THÔ TỪ TÀI KHOẢN ADS</div>
-              <h3 class="subheading" style="margin-top: 2px;">1. Danh sách các Bản quét đã lưu (Scan Snapshots)</h3>
-            </div>
-            <span class="status-tag active" id="archives-snapshots-total">0 bản quét</span>
-          </div>
-          <div class="table-wrapper rounded-all">
-            <table class="seline-table">
-              <thead>
-                <tr>
-                  <th>Thời điểm quét</th>
-                  <th>Dự án &amp; TK Ads</th>
-                  <th>Mốc thời gian</th>
-                  <th class="text-right">Chi phí / GMV</th>
-                  <th class="text-right">Thao tác</th>
-                </tr>
-              </thead>
-              <tbody id="archives-snapshots-tbody">
-                <!-- Rendered by JS -->
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <!-- RIGHT: PRINTED / APPROVED PDF REPORTS -->
-        <div class="flat-card">
-          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px;">
-            <div>
-              <div class="caption-text">LƯU TRỮ HỒ SƠ BÁO CÁO ĐÃ PHÊ DUYỆT</div>
-              <h3 class="subheading" style="margin-top: 2px;">2. Các bảng tài liệu Báo cáo PDF đã xuất</h3>
-            </div>
-            <span class="status-tag active" id="archives-reports-total">0 báo cáo</span>
-          </div>
-          <div class="table-wrapper rounded-all">
-            <table class="seline-table">
-              <thead>
-                <tr>
-                  <th>Mã &amp; Ngày xuất</th>
-                  <th>Tiêu đề &amp; Kỳ báo cáo</th>
-                  <th>Nhận xét Admin</th>
-                  <th class="text-right">Tổng chi phí</th>
-                  <th class="text-right">Thao tác</th>
-                </tr>
-              </thead>
-              <tbody id="archives-reports-tbody">
-                <!-- Rendered by JS -->
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-    </section>
+      <!-- Active Route Module Mount Outlet -->
+      <main id="app-outlet" class="app-outlet flex-1 w-full max-w-[1440px] mx-auto px-6 py-5"></main>
+    </div>
   </div>
 
   <!-- ======================================================================
-       MODAL 1: THÊM TÀI KHOẢN ADS ĐỘC LẬP (KHÔNG BẮT BUỘC GẮN DỰ ÁN)
+       SHARED MODAL 1: THÊM TÀI KHOẢN META ADS ĐỘC LẬP
        ====================================================================== -->
   <dialog id="modal-add-account" class="seline-dialog">
     <div class="dialog-header">
-      <div>
-        <div class="caption-text">THÊM TÀI KHOẢN QUẢNG CÁO VÀO KHO QUẢN LÝ</div>
-        <h3 class="subheading" style="margin-top: 2px;">Thêm Tài khoản Meta Ads (Độc lập)</h3>
-      </div>
-      <button type="button" class="btn-ghost btn-sm" onclick="closeDialog('modal-add-account')">Đóng</button>
+      <h3 class="subheading">Thêm Tài khoản Meta Ads (Độc lập)</h3>
+      <button type="button" class="btn-ghost btn-sm" data-close-dialog="modal-add-account">Đóng</button>
     </div>
 
-    <p style="font-size: 12.5px; color: var(--color-warm-gray); margin-bottom: 12px;">
-      Tài khoản Ads được thêm vào kho quản lý chung (không cần cài vào dự án ngay). Khi tạo dự án mới, bạn mới chọn tài khoản từ kho này để nối.
+    <p class="muted-text" style="margin-bottom: 12px;">
+      Tài khoản Ads được lưu độc lập vào kho quản lý chung. Khi tạo dự án mới, bạn chọn tài khoản từ kho này để nối.
     </p>
 
-    <!-- Switch between Cookie & Direct Login -->
     <div class="tab-pill-group" style="margin-bottom: 14px;">
-      <button type="button" class="tab-pill active" id="auth-tab-cookie" onclick="setAccountAuthMode('cookie')">
+      <button type="button" class="tab-pill active" id="auth-tab-cookie">
         Cách 1: Nhập qua Session Cookies (c_user / xs)
       </button>
-      <button type="button" class="tab-pill" id="auth-tab-oauth" onclick="setAccountAuthMode('oauth')">
+      <button type="button" class="tab-pill" id="auth-tab-oauth">
         Cách 2: Đăng nhập trực tiếp (Facebook OAuth / Token)
       </button>
     </div>
 
-    <!-- Collapsible Mini Login Guide inside Modal -->
-    <details style="background: var(--color-stone-canvas); border: 1px solid var(--color-stone-border); border-radius: 8px; padding: 10px 14px; margin-bottom: 16px; font-size: 12.5px;">
+    <details style="background: var(--color-stone-canvas); border: 1px solid var(--color-stone-border); border-radius: 8px; padding: 10px 14px; margin-bottom: 16px; font-size: 12px;">
       <summary style="cursor: pointer; font-weight: 500; color: var(--color-ink-black);">
-        📖 Xem hướng dẫn lấy ID `act_...` và đoạn `Cookie` từ F12 Network (Nhấn để mở)
+        Xem hướng dẫn lấy ID <code>act_...</code> và đoạn <code>Cookie</code> từ F12 Network
       </summary>
       <div style="margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--color-stone-border); display: flex; flex-direction: column; gap: 6px; color: var(--color-ink-black);">
-        <div>1. Mở <strong>adsmanager.facebook.com</strong> → nhấn <strong>F12</strong> → chọn tab <strong>Network (Mạng)</strong> → nhấn <strong>F5</strong>.</div>
-        <div>2. Bấm vào dòng đầu tiên <code>accounts?act=86388990...</code> ở cột Tên bên trái → Copy dãy số sau chữ <code>act=</code> dán vào ô <strong>ID Tài khoản Ads</strong>.</div>
-        <div>3. Nhìn sang cột phải (tab <strong>Tiêu đề / Headers</strong>), kéo xuống dòng <strong>Cookie</strong> → Copy toàn bộ đoạn có <code>c_user=...; xs=...</code> dán vào ô Cookie bên dưới.</div>
+        <div>1. Mở <strong>adsmanager.facebook.com</strong>, nhấn <strong>F12</strong>, chọn tab <strong>Network (Mạng)</strong> và nhấn <strong>F5</strong>.</div>
+        <div>2. Bấm vào dòng đầu tiên <code>accounts?act=86388990...</code> ở cột Tên bên trái, copy dãy số sau <code>act=</code> dán vào ô <strong>ID Tài khoản Ads</strong>.</div>
+        <div>3. Nhìn sang cột phải (tab <strong>Headers / Tiêu đề</strong>), kéo xuống dòng <strong>Cookie</strong> và copy toàn bộ đoạn có <code>c_user=...; xs=...</code> dán vào ô Cookie bên dưới.</div>
       </div>
     </details>
 
-    <form id="form-add-account" onsubmit="handleSaveAccount(event)">
+    <form id="form-add-account">
       <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
         <div class="form-group">
           <label class="form-label" for="acc-id-input">ID Tài khoản Ads (Act ID) *</label>
@@ -1165,7 +297,7 @@
         </div>
         <div class="form-group">
           <label class="form-label" for="acc-name-input">Tên gợi nhớ Tài khoản *</label>
-          <input type="text" id="acc-name-input" class="seline-input" placeholder="VD: Test Minh Trí" required />
+          <input type="text" id="acc-name-input" class="seline-input" placeholder="VD: TK Ads Cát Tường Minh" required />
         </div>
       </div>
 
@@ -1188,29 +320,27 @@
         </div>
       </div>
 
-      <!-- Cookie Auth Section -->
       <div id="auth-section-cookie">
         <div class="form-group">
           <label class="form-label" for="acc-cookie-input">
-            <span>Chuỗi Cookie trình duyệt (`dpr=1; datr=...; c_user=...; xs=...`) *</span>
+            <span>Chuỗi Cookie trình duyệt (c_user=...; xs=...) *</span>
           </label>
-          <textarea id="acc-cookie-input" class="seline-textarea" placeholder="Dán toàn bộ đoạn giá trị ở dòng Cookie (F12 -> Network -> Tiêu đề -> Cookie) vào đây..."></textarea>
+          <textarea id="acc-cookie-input" class="seline-textarea" placeholder="Dán toàn bộ đoạn giá trị ở dòng Cookie (F12 -> Network -> Headers -> Cookie)..."></textarea>
         </div>
       </div>
 
-      <!-- Direct Login / OAuth Section -->
       <div id="auth-section-oauth" style="display: none;">
-        <div class="flat-card" style="background: var(--color-stone-canvas); padding: 14px; margin-bottom: 14px; box-shadow: none;">
+        <div class="surface-muted" style="margin-bottom: 14px;">
           <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
             <div>
               <div style="font-size: 13px; font-weight: 500; color: var(--color-ink-black);">Đăng nhập cổng Meta Business Suite</div>
-              <div style="font-size: 12px; color: var(--color-warm-gray);">Ủy quyền lấy Access Token (`EAAB...`) cho tài khoản quảng cáo</div>
+              <div style="font-size: 12px; color: var(--color-warm-gray);">Ủy quyền lấy Access Token (EAAG / EAAB) cho tài khoản quảng cáo</div>
             </div>
-            <button type="button" class="btn-outline-cyan btn-sm" onclick="simulateOAuthPopupLogin()">
+            <button type="button" class="btn-ghost btn-sm" id="btn-oauth-simulate">
               Đăng nhập Facebook Ads
             </button>
           </div>
-          <div id="oauth-login-status" style="margin-top: 8px; font-size: 12px; color: var(--color-cyan-edge); display: none;"></div>
+          <div id="oauth-login-status" style="margin-top: 8px; font-size: 12px; color: var(--color-signal-ok); display: none;"></div>
         </div>
 
         <div class="form-group">
@@ -1218,8 +348,8 @@
           <input type="text" id="acc-email-input" class="seline-input" placeholder="Nhập email hoặc ID tài khoản..." />
         </div>
         <div class="form-group">
-          <label class="form-label" for="acc-token-input">Hoặc dán trực tiếp Access Token (EAAB...)</label>
-          <input type="text" id="acc-token-input" class="seline-input" placeholder="EAABwzLixnjYBO..." />
+          <label class="form-label" for="acc-token-input">Hoặc dán trực tiếp Access Token (EAAG... / EAAB...)</label>
+          <input type="text" id="acc-token-input" class="seline-input" placeholder="EAAG... hoặc EAAB..." />
         </div>
       </div>
 
@@ -1229,38 +359,74 @@
       </div>
 
       <div class="dialog-footer">
-        <button type="button" class="btn-ghost" onclick="closeDialog('modal-add-account')">Hủy</button>
-        <button type="submit" class="btn-outline-cyan">Lưu Tài khoản Ads vào Kho</button>
+        <button type="button" class="btn-ghost" data-close-dialog="modal-add-account">Hủy</button>
+        <button type="submit" class="btn-primary">Lưu Tài khoản Ads vào Kho</button>
       </div>
     </form>
   </dialog>
 
   <!-- ======================================================================
-       MODAL 2: TẠO DỰ ÁN BÁO CÁO MỚI (BẮT BUỘC NỐI VỚI TÀI KHOẢN ADS)
+       SHARED MODAL 2: GIA HẠN / CẬP NHẬT COOKIE & TOKEN EAAG
+       ====================================================================== -->
+  <dialog id="modal-renew-cookie" class="seline-dialog">
+    <div class="dialog-header">
+      <h3 class="subheading" id="renew-modal-account-title">
+        Cập nhật lại Cookie / Token mới
+      </h3>
+      <button type="button" class="btn-ghost btn-sm" data-close-dialog="modal-renew-cookie">Đóng</button>
+    </div>
+
+    <div class="surface-muted" style="margin-bottom: 14px; font-size: 12px; color: var(--color-ink-black);">
+      <strong>An toàn dữ liệu SQLite:</strong> Khi Cookie cũ hết hạn, toàn bộ dự án đang nối, bảng chỉ số đã quét và lịch sử báo cáo PDF vẫn được giữ nguyên 100%. Dán Cookie hoặc Access Token mới để kích hoạt lại phiên quét.
+    </div>
+
+    <form id="form-renew-cookie">
+      <input type="hidden" id="renew-acc-id-hidden" />
+
+      <div class="form-group">
+        <label class="form-label" for="renew-cookie-input">
+          <span>1. Dán Chuỗi Cookie Mới (c_user=...; xs=...; fr=...)</span>
+        </label>
+        <textarea id="renew-cookie-input" class="seline-textarea" style="min-height: 90px;" placeholder="Dán chuỗi Cookie mới lấy từ F12 -> Network -> Cookie..."></textarea>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="renew-token-input">
+          <span>2. Hoặc dán Access Token <strong>EAAG...</strong> (Ưu tiên dùng EAAG)</span>
+          <button type="button" class="btn-ghost btn-sm" style="height: 24px; padding: 0 8px; font-size: 11px;" id="btn-clear-renew-token">Xóa Token cũ</button>
+        </label>
+        <input type="text" id="renew-token-input" class="seline-input" placeholder="EAAG... (hoặc để trống để tự trích xuất từ Cookie)" />
+      </div>
+
+      <div class="dialog-footer">
+        <button type="button" class="btn-ghost" data-close-dialog="modal-renew-cookie">Hủy</button>
+        <button type="submit" class="btn-primary">Lưu &amp; Kích hoạt lại Tài khoản Ads</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ======================================================================
+       SHARED MODAL 3: TẠO DỰ ÁN MỚI (BẮT BUỘC NỐI TÀI KHOẢN ADS)
        ====================================================================== -->
   <dialog id="modal-add-project" class="seline-dialog">
     <div class="dialog-header">
-      <div>
-        <div class="caption-text">KHỞI TẠO DỰ ÁN QUẢNG CÁO</div>
-        <h3 class="subheading" style="margin-top: 2px;">Tạo Dự án mới (Bắt buộc nối Tài khoản Ads)</h3>
-      </div>
-      <button type="button" class="btn-ghost btn-sm" onclick="closeDialog('modal-add-project')">Đóng</button>
+      <h3 class="subheading">Tạo Dự án mới (Bắt buộc nối Tài khoản Ads)</h3>
+      <button type="button" class="btn-ghost btn-sm" data-close-dialog="modal-add-project">Đóng</button>
     </div>
 
-    <!-- Warning shown if user has 0 accounts in the pool -->
-    <div id="no-account-warning-box" class="flat-card" style="background: var(--color-stone-canvas); padding: 14px; margin-bottom: 16px; box-shadow: none; display: none;">
+    <div id="no-account-warning-box" class="surface-muted" style="margin-bottom: 16px; display: none;">
       <div style="font-size: 13px; font-weight: 600; color: var(--color-ink-black); margin-bottom: 4px;">
-        ⚠️ Chưa có Tài khoản Ads nào trong kho quản lý!
+        Chưa có Tài khoản Ads nào trong kho quản lý
       </div>
-      <div style="font-size: 12.5px; color: var(--color-warm-gray); margin-bottom: 10px;">
+      <div style="font-size: 12px; color: var(--color-warm-gray); margin-bottom: 10px;">
         Mỗi dự án bắt buộc phải được nối với ít nhất 1 Tài khoản Ads đang quản lý. Vui lòng thêm tài khoản Ads trước khi tạo dự án.
       </div>
-      <button type="button" class="btn-outline-cyan btn-sm" onclick="closeDialog('modal-add-project'); openAddAccountModal();">
-        + Thêm Tài khoản Ads ngay →
+      <button type="button" class="btn-ghost btn-sm" id="btn-empty-acc-add">
+        Thêm Tài khoản Ads ngay
       </button>
     </div>
 
-    <form id="form-add-project" onsubmit="handleAddProject(event)">
+    <form id="form-add-project">
       <div class="form-group">
         <label class="form-label" for="new-proj-name">Tên dự án *</label>
         <input type="text" id="new-proj-name" class="seline-input" placeholder="VD: MASTER PANDA" required />
@@ -1269,21 +435,19 @@
       <div class="form-group">
         <label class="form-label" for="new-proj-account">
           <span>Chọn Tài khoản Ads nối với Dự án (Bắt buộc) *</span>
-          <button type="button" class="btn-ghost btn-sm" style="padding: 1px 8px; font-size: 11px;" onclick="closeDialog('modal-add-project'); openAddAccountModal();">+ Thêm TK khác</button>
+          <button type="button" class="btn-ghost btn-sm" style="height: 24px; padding: 0 8px; font-size: 11px;" id="btn-quick-add-acc-from-proj">Thêm TK khác</button>
         </label>
-        <select id="new-proj-account" class="seline-select" required>
-          <!-- Populated dynamically -->
-        </select>
+        <select id="new-proj-account" class="seline-select" required></select>
       </div>
 
       <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
         <div class="form-group">
           <label class="form-label" for="new-proj-start">Từ ngày *</label>
-          <input type="date" id="new-proj-start" class="seline-input" value="2026-11-23" required />
+          <input type="date" id="new-proj-start" class="seline-input" required />
         </div>
         <div class="form-group">
           <label class="form-label" for="new-proj-end">Đến ngày *</label>
-          <input type="date" id="new-proj-end" class="seline-input" value="2026-11-26" required />
+          <input type="date" id="new-proj-end" class="seline-input" required />
         </div>
       </div>
 
@@ -1293,25 +457,22 @@
       </div>
 
       <div class="dialog-footer">
-        <button type="button" class="btn-ghost" onclick="closeDialog('modal-add-project')">Hủy</button>
-        <button type="submit" class="btn-outline-cyan" id="btn-submit-create-project">Tạo Dự án &amp; Nối Tài khoản Ads</button>
+        <button type="button" class="btn-ghost" data-close-dialog="modal-add-project">Hủy</button>
+        <button type="submit" class="btn-primary" id="btn-submit-create-project">Tạo Dự án &amp; Nối Tài khoản Ads</button>
       </div>
     </form>
   </dialog>
 
   <!-- ======================================================================
-       MODAL 3: ĐỔI / NỐI LẠI TÀI KHOẢN ADS CHO DỰ ÁN
+       SHARED MODAL 4: ĐỔI / NỐI LẠI TÀI KHOẢN ADS CHO DỰ ÁN
        ====================================================================== -->
   <dialog id="modal-link-project" class="seline-dialog">
     <div class="dialog-header">
-      <div>
-        <div class="caption-text">LIÊN KẾT DỰ ÁN &amp; TÀI KHOẢN ADS</div>
-        <h3 class="subheading" style="margin-top: 2px;">Đổi Tài khoản Ads nối với Dự án</h3>
-      </div>
-      <button type="button" class="btn-ghost btn-sm" onclick="closeDialog('modal-link-project')">Đóng</button>
+      <h3 class="subheading">Đổi Tài khoản Ads nối với Dự án</h3>
+      <button type="button" class="btn-ghost btn-sm" data-close-dialog="modal-link-project">Đóng</button>
     </div>
 
-    <form id="form-link-project" onsubmit="handleLinkProject(event)">
+    <form id="form-link-project">
       <div class="form-group">
         <label class="form-label" for="link-proj-select">Chọn Dự án *</label>
         <select id="link-proj-select" class="seline-select" required></select>
@@ -1323,78 +484,249 @@
       </div>
 
       <div class="dialog-footer">
-        <button type="button" class="btn-ghost" onclick="closeDialog('modal-link-project')">Hủy</button>
-        <button type="submit" class="btn-outline-cyan">Lưu liên kết Dự án ↔ Tài khoản</button>
+        <button type="button" class="btn-ghost" data-close-dialog="modal-link-project">Hủy</button>
+        <button type="submit" class="btn-primary">Lưu liên kết Dự án - Tài khoản</button>
       </div>
     </form>
   </dialog>
 
   <!-- ======================================================================
-       MODAL 4: HƯỚNG DẪN ĐĂNG NHẬP CHI TIẾT
+       SHARED MODAL 5: HƯỚNG DẪN ĐĂNG NHẬP & QUY TRÌNH 3 BƯỚC
        ====================================================================== -->
   <dialog id="modal-login-guide" class="seline-dialog">
     <div class="dialog-header">
-      <div>
-        <div class="caption-text">HƯỚNG DẪN SỬ DỤNG &amp; ĐĂNG NHẬP</div>
-        <h3 class="subheading" style="margin-top: 2px;">Quy trình 3 bước: Thêm Tài khoản Ads → Tạo Dự án → Quét &amp; Xuất PDF</h3>
-      </div>
-      <button type="button" class="btn-ghost btn-sm" onclick="closeDialog('modal-login-guide')">Đóng</button>
+      <h3 class="subheading">Quy trình 3 bước: Thêm TK Ads - Tạo Dự án - Quét &amp; Xuất PDF</h3>
+      <button type="button" class="btn-ghost btn-sm" data-close-dialog="modal-login-guide">Đóng</button>
     </div>
 
     <div style="display: flex; flex-direction: column; gap: 14px; font-size: 13px; color: var(--color-ink-black);">
       <div class="guide-step-card">
-        <strong style="font-size: 14px;">Bước 1: Thêm Tài khoản Ads bằng Cookie (Không cần gắn dự án ngay)</strong>
+        <strong style="font-size: 14px;">Bước 1: Thêm Tài khoản Ads bằng Cookie hoặc Token EAAG</strong>
         <ol style="padding-left: 18px; display: flex; flex-direction: column; gap: 5px; color: var(--color-ink-black);">
-          <li>Mở trình duyệt đang vào <strong>Trình quản lý quảng cáo (Ads Manager)</strong> → Nhấn <strong>F12</strong> → chọn tab <strong>Network</strong> → nhấn <strong>F5</strong>.</li>
+          <li>Mở <strong>adsmanager.facebook.com</strong>, nhấn <strong>F12</strong>, chọn tab <strong>Network</strong> và nhấn <strong>F5</strong>.</li>
           <li>Bấm vào dòng đầu tiên <code>accounts?act=86388990...</code>: dãy số sau <code>act=</code> là <strong>ID Tài khoản Ads</strong>.</li>
-          <li>Nhìn sang khung bên phải (tab <strong>Tiêu đề / Headers</strong>), copy toàn bộ đoạn ở dòng <strong>Cookie</strong> (chứa <code>c_user=...; xs=...</code>).</li>
-          <li>Bấm <strong>+ Thêm tài khoản Ads</strong> trong Tool và dán vào để lưu vào kho quản lý.</li>
+          <li>Ở cột phải (tab <strong>Headers / Tiêu đề</strong>), copy toàn bộ đoạn ở dòng <strong>Cookie</strong> (chứa <code>c_user=...; xs=...</code>).</li>
+          <li>Bấm <strong>Thêm TK</strong> ở cuối thanh điều hướng bên trái và dán vào để lưu vào kho quản lý.</li>
         </ol>
       </div>
 
       <div class="guide-step-card">
         <strong style="font-size: 14px;">Bước 2: Tạo Dự án mới (Bắt buộc nối với 1 Tài khoản Ads)</strong>
         <p style="color: var(--color-warm-gray);">
-          Bấm nút <strong>+ Tạo dự án mới</strong> trên thanh điều hướng, đặt tên dự án (VD: <em>MASTER PANDA</em>), chọn kỳ báo cáo và chọn <strong>Tài khoản Ads bắt buộc nối</strong> từ danh sách tài khoản bạn vừa thêm ở Bước 1.
+          Bấm nút <strong>Tạo dự án</strong>, đặt tên dự án (VD: <em>MASTER PANDA</em>), chọn kỳ báo cáo và chọn <strong>Tài khoản Ads</strong> từ danh sách vừa thêm ở Bước 1.
         </p>
       </div>
 
       <div class="guide-step-card">
-        <strong style="font-size: 14px;">Bước 3: Chọn Mốc thời gian, Nhấn "Cập nhật" &amp; Xuất PDF</strong>
+        <strong style="font-size: 14px;">Bước 3: Chọn Mốc thời gian, Nhấn "Cập nhật số liệu" &amp; Xuất PDF</strong>
         <p style="color: var(--color-warm-gray);">
-          Chọn mốc thời gian kiểu Facebook Ads, nhấn nút <strong>Cập nhật (Quét dữ liệu mới)</strong> hoặc tự thêm/chỉnh sửa các dòng Chiến dịch, GMV, CPC, Tiếp cận, Tương tác, Tin nhắn. Sau đó sang tab <strong>Bản xem trước &amp; Xuất PDF</strong> để nhập nhận xét Admin và nhấn <strong>OK · Xuất PDF</strong>.
+          Bấm nút chọn kỳ ngày trên thanh công cụ phía trên, nhấn <strong>Cập nhật số liệu</strong> để quét 3 tầng từ Meta Graph API (hoặc nhập file CSV), sau đó mở mục <strong>Xuất PDF</strong> để duyệt và xuất báo cáo A4.
         </p>
       </div>
     </div>
 
     <div class="dialog-footer">
-      <button type="button" class="btn-ghost" onclick="closeDialog('modal-login-guide')">Đã hiểu</button>
-      <button type="button" class="btn-outline-cyan" onclick="closeDialog('modal-login-guide'); openAddAccountModal();">
-        + Thêm tài khoản Ads ngay →
+      <button type="button" class="btn-ghost" data-close-dialog="modal-login-guide">Đã hiểu</button>
+      <button type="button" class="btn-primary" id="btn-guide-add-account">
+        Thêm tài khoản Ads ngay
       </button>
     </div>
   </dialog>
 
   <!-- ======================================================================
-       MODAL 5: THÊM CHIẾN DỊCH / NHÓM QUẢNG CÁO (CÓ TÊN CHIẾN DỊCH, GMV, CPC...)
+       SHARED MODAL 6: CHỌN DỰ ÁN BÁO CÁO, GIỜ & NGÀY
+       ====================================================================== -->
+  <dialog id="modal-select-report" class="seline-dialog">
+    <div class="dialog-header">
+      <h3 class="subheading">Chọn Dự án Báo cáo, Giờ &amp; Ngày</h3>
+      <button type="button" class="btn-ghost btn-sm" data-close-dialog="modal-select-report">Đóng</button>
+    </div>
+
+    <div id="report-picker-empty-warning" class="surface-muted" style="display: none; margin-bottom: 14px; font-size: 13px;">
+      <div>Chưa có dự án nào trong hệ thống. Hãy tạo dự án mới trước khi lập báo cáo.</div>
+      <div style="margin-top: 10px;">
+        <button type="button" class="btn-ghost btn-sm" id="btn-report-empty-add-proj">Tạo dự án mới</button>
+      </div>
+    </div>
+
+    <form id="form-select-report">
+      <div class="form-group">
+        <label class="form-label" for="report-picker-project">
+          <span>1. Chọn Dự án cần xuất báo cáo *</span>
+        </label>
+        <select id="report-picker-project" class="seline-select" required></select>
+      </div>
+
+      <div class="surface-muted" style="margin-bottom: 14px;">
+        <div style="font-size: 12px; font-weight: 600; color: var(--color-ink-black); margin-bottom: 10px;">
+          2. Chọn Khoảng Ngày &amp; Giờ thống kê dữ liệu
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px;">
+          <div class="form-group" style="margin-bottom: 0;">
+            <label class="form-label" for="report-picker-start-date">Từ ngày *</label>
+            <input type="date" id="report-picker-start-date" class="seline-input" required />
+          </div>
+          <div class="form-group" style="margin-bottom: 0;">
+            <label class="form-label" for="report-picker-start-time">Từ giờ *</label>
+            <input type="time" id="report-picker-start-time" class="seline-input" value="00:00" required />
+          </div>
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+          <div class="form-group" style="margin-bottom: 0;">
+            <label class="form-label" for="report-picker-end-date">Đến ngày *</label>
+            <input type="date" id="report-picker-end-date" class="seline-input" required />
+          </div>
+          <div class="form-group" style="margin-bottom: 0;">
+            <label class="form-label" for="report-picker-end-time">Đến giờ *</label>
+            <input type="time" id="report-picker-end-time" class="seline-input" value="23:59" required />
+          </div>
+        </div>
+      </div>
+
+      <div class="surface-muted" style="margin-bottom: 14px;">
+        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px;">
+          <span style="font-size: 12px; font-weight: 600; color: var(--color-ink-black);">
+            3. Chọn Ngày &amp; Giờ lập / xuất báo cáo (In trên đầu trang PDF)
+          </span>
+          <button type="button" class="btn-ghost btn-sm" id="btn-picker-set-now">Lấy giờ hiện tại</button>
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+          <div class="form-group" style="margin-bottom: 0;">
+            <label class="form-label" for="report-picker-gen-date">Ngày lập báo cáo</label>
+            <input type="date" id="report-picker-gen-date" class="seline-input" />
+          </div>
+          <div class="form-group" style="margin-bottom: 0;">
+            <label class="form-label" for="report-picker-gen-time">Giờ lập báo cáo</label>
+            <input type="time" id="report-picker-gen-time" class="seline-input" />
+          </div>
+        </div>
+      </div>
+
+      <div class="dialog-footer" style="justify-content: space-between; flex-wrap: wrap;">
+        <button type="button" class="btn-ghost" data-close-dialog="modal-select-report">Hủy</button>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <button type="submit" class="btn-ghost">Mở Bản xem trước PDF</button>
+          <button type="button" class="btn-primary" id="btn-picker-sync-open">Quét dữ liệu mới &amp; Mở Báo cáo</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ======================================================================
+       SHARED MODAL 7: TẠO ĐỢT BÁO CÁO HÀNG LOẠT (ZIP)
+       ====================================================================== -->
+  <dialog id="modal-create-batch" class="seline-dialog" style="max-width: 680px;">
+    <div class="dialog-header">
+      <h3 class="subheading">Chọn Danh sách Dự án &amp; Thời gian làm Báo cáo</h3>
+      <button type="button" class="btn-ghost btn-sm" data-close-dialog="modal-create-batch">Đóng</button>
+    </div>
+
+    <div id="batch-create-empty-warning" class="surface-muted" style="display: none; margin-bottom: 14px; font-size: 13px;">
+      <div>Chưa có dự án nào trong hệ thống. Hãy tạo dự án mới trước khi tạo đợt báo cáo hàng loạt.</div>
+      <div style="margin-top: 10px;">
+        <button type="button" class="btn-ghost btn-sm" id="btn-batch-empty-add-proj">Tạo dự án mới</button>
+      </div>
+    </div>
+
+    <form id="form-create-batch">
+      <div class="form-group">
+        <label class="form-label" for="batch-name-input">1. Tên đợt báo cáo hàng loạt *</label>
+        <input type="text" id="batch-name-input" class="seline-input" placeholder="VD: Báo cáo tuần 09/12 – 15/12/2026" required />
+      </div>
+
+      <div class="form-group">
+        <div class="form-label" style="margin-bottom: 6px;">
+          <span>2. Chọn danh sách Dự án cần báo cáo * (<strong id="batch-selected-proj-count">0</strong> dự án đã chọn)</span>
+          <div style="display: inline-flex; gap: 6px;">
+            <button type="button" class="btn-ghost btn-sm" style="height: 24px; padding: 0 8px; font-size: 11px;" id="btn-batch-select-all">Chọn tất cả</button>
+            <button type="button" class="btn-ghost btn-sm" style="height: 24px; padding: 0 8px; font-size: 11px;" id="btn-batch-deselect-all">Bỏ chọn</button>
+          </div>
+        </div>
+        <div id="batch-projects-checklist" class="batch-checklist-box"></div>
+      </div>
+
+      <div class="surface-muted" style="margin-bottom: 12px;">
+        <div style="font-size: 12px; font-weight: 600; color: var(--color-ink-black); margin-bottom: 8px;">
+          3. Khoảng Ngày &amp; Giờ thống kê dữ liệu cho đợt báo cáo
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px;">
+          <div>
+            <label style="display: block; font-size: 11px; color: var(--color-warm-gray); margin-bottom: 3px;" for="batch-start-date">Từ ngày *</label>
+            <input type="date" id="batch-start-date" class="seline-input" style="padding: 6px 8px; font-size: 12px;" required />
+          </div>
+          <div>
+            <label style="display: block; font-size: 11px; color: var(--color-warm-gray); margin-bottom: 3px;" for="batch-start-time">Từ giờ *</label>
+            <input type="time" id="batch-start-time" class="seline-input" style="padding: 6px 8px; font-size: 12px;" value="00:00" required />
+          </div>
+          <div>
+            <label style="display: block; font-size: 11px; color: var(--color-warm-gray); margin-bottom: 3px;" for="batch-end-date">Đến ngày *</label>
+            <input type="date" id="batch-end-date" class="seline-input" style="padding: 6px 8px; font-size: 12px;" required />
+          </div>
+          <div>
+            <label style="display: block; font-size: 11px; color: var(--color-warm-gray); margin-bottom: 3px;" for="batch-end-time">Đến giờ *</label>
+            <input type="time" id="batch-end-time" class="seline-input" style="padding: 6px 8px; font-size: 12px;" value="23:59" required />
+          </div>
+        </div>
+      </div>
+
+      <div class="surface-muted" style="margin-bottom: 12px;">
+        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+          <span style="font-size: 12px; font-weight: 600; color: var(--color-ink-black);">
+            4. Ngày &amp; Giờ làm / lập báo cáo
+          </span>
+          <button type="button" class="btn-ghost btn-sm" id="btn-batch-set-now">Lấy giờ hiện tại</button>
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+          <div>
+            <label style="display: block; font-size: 11px; color: var(--color-warm-gray); margin-bottom: 3px;" for="batch-gen-date">Ngày làm báo cáo</label>
+            <input type="date" id="batch-gen-date" class="seline-input" style="padding: 6px 8px; font-size: 12px;" />
+          </div>
+          <div>
+            <label style="display: block; font-size: 11px; color: var(--color-warm-gray); margin-bottom: 3px;" for="batch-gen-time">Giờ làm báo cáo</label>
+            <input type="time" id="batch-gen-time" class="seline-input" style="padding: 6px 8px; font-size: 12px;" />
+          </div>
+        </div>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 7px; margin-bottom: 14px; font-size: 12px; color: var(--color-ink-black);">
+        <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+          <input type="checkbox" id="batch-auto-suggest-eval" checked />
+          <span>Tự động gợi ý sẵn nội dung <strong>KẾT QUẢ / ĐÁNH GIÁ / TỐI ƯU</strong> để Admin chỉnh sửa nhanh</span>
+        </label>
+        <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+          <input type="checkbox" id="batch-sync-live-first" />
+          <span>Quét lại số liệu mới nhất từ Meta Ads cho các dự án đã chọn trước khi tạo nháp</span>
+        </label>
+      </div>
+
+      <div class="dialog-footer" style="justify-content: space-between; flex-wrap: wrap;">
+        <button type="button" class="btn-ghost" data-close-dialog="modal-create-batch">Hủy</button>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <button type="submit" class="btn-ghost">Tạo danh sách Nháp</button>
+          <button type="button" class="btn-primary" id="btn-batch-create-pending">Tạo &amp; Chuyển Chờ duyệt ngay</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ======================================================================
+       SHARED MODAL 8: THÊM NHÓM QUẢNG CÁO / CHIẾN DỊCH THỦ CÔNG
        ====================================================================== -->
   <dialog id="modal-add-adgroup" class="seline-dialog">
     <div class="dialog-header">
-      <div>
-        <div class="caption-text">BỔ SUNG DỮ LIỆU CHIẾN DỊCH &amp; NHÓM QUẢNG CÁO</div>
-        <h3 class="subheading" style="margin-top: 2px;">Thêm Chiến dịch / Nhóm quảng cáo vào Dự án</h3>
-      </div>
-      <button type="button" class="btn-ghost btn-sm" onclick="closeDialog('modal-add-adgroup')">Đóng</button>
+      <h3 class="subheading">Thêm Chiến dịch / Nhóm quảng cáo vào Dự án</h3>
+      <button type="button" class="btn-ghost btn-sm" data-close-dialog="modal-add-adgroup">Đóng</button>
     </div>
 
-    <form id="form-add-adgroup" onsubmit="handleAddAdGroup(event)">
+    <form id="form-add-adgroup">
+      <input type="hidden" id="ag-proj-id-hidden" />
       <div class="form-group">
         <label class="form-label" for="ag-campaign-input">Tên chiến dịch (Campaign Name) *</label>
-        <input type="text" id="ag-campaign-input" class="seline-input" placeholder="VD: Chiến dịch Tuyển sinh Tiếng Trung T11" required />
+        <input type="text" id="ag-campaign-input" class="seline-input" placeholder="VD: Chiến dịch Tuyển sinh T12" required />
       </div>
       <div class="form-group">
         <label class="form-label" for="ag-name-input">Tên nhóm quảng cáo / Bài viết *</label>
-        <input type="text" id="ag-name-input" class="seline-input" placeholder='VD: Bài viết: "AI TIN ĐƯỢC KHÔNG?..."' required />
+        <input type="text" id="ag-name-input" class="seline-input" placeholder="VD: Nhóm 01 - Tệp khu vực HCM" required />
       </div>
       <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;">
         <div class="form-group">
@@ -1430,29 +762,27 @@
       </div>
 
       <div class="dialog-footer">
-        <button type="button" class="btn-ghost" onclick="closeDialog('modal-add-adgroup')">Hủy</button>
-        <button type="submit" class="btn-outline-cyan">Thêm vào bảng &amp; Cập nhật nháp</button>
+        <button type="button" class="btn-ghost" data-close-dialog="modal-add-adgroup">Hủy</button>
+        <button type="submit" class="btn-primary">Thêm vào bảng &amp; Cập nhật nháp</button>
       </div>
     </form>
   </dialog>
 
   <!-- ======================================================================
-       MODAL 6: THÊM DÒNG SỐ LIỆU HÀNG NGÀY (TRANG 3 PDF)
+       SHARED MODAL 9: THÊM DÒNG SỐ LIỆU HÀNG NGÀY (TRANG 3 PDF)
        ====================================================================== -->
   <dialog id="modal-add-daily" class="seline-dialog">
     <div class="dialog-header">
-      <div>
-        <div class="caption-text">SỐ LIỆU HÀNG NGÀY (TRANG 3)</div>
-        <h3 class="subheading" style="margin-top: 2px;">Thêm dòng số liệu theo ngày</h3>
-      </div>
-      <button type="button" class="btn-ghost btn-sm" onclick="closeDialog('modal-add-daily')">Đóng</button>
+      <h3 class="subheading">Thêm dòng số liệu theo ngày</h3>
+      <button type="button" class="btn-ghost btn-sm" data-close-dialog="modal-add-daily">Đóng</button>
     </div>
 
-    <form id="form-add-daily" onsubmit="handleAddDailyRow(event)">
-      <div style="display: grid; grid-template-columns: 110px 1fr; gap: 10px;">
+    <form id="form-add-daily">
+      <input type="hidden" id="daily-proj-id-hidden" />
+      <div style="display: grid; grid-template-columns: 140px 1fr; gap: 10px;">
         <div class="form-group">
           <label class="form-label" for="daily-date-input">Ngày *</label>
-          <input type="text" id="daily-date-input" class="seline-input" placeholder="VD: 27/11" required />
+          <input type="text" id="daily-date-input" class="seline-input" placeholder="VD: 15/12 hoặc 2026-12-15" required />
         </div>
         <div class="form-group">
           <label class="form-label" for="daily-campaign-input">Tên chiến dịch</label>
@@ -1496,301 +826,32 @@
         </div>
       </div>
       <div class="dialog-footer">
-        <button type="button" class="btn-ghost" onclick="closeDialog('modal-add-daily')">Hủy</button>
-        <button type="submit" class="btn-outline-cyan">Thêm dòng ngày</button>
+        <button type="button" class="btn-ghost" data-close-dialog="modal-add-daily">Hủy</button>
+        <button type="submit" class="btn-primary">Thêm dòng ngày</button>
       </div>
     </form>
   </dialog>
 
   <!-- ======================================================================
-       MODAL 7: XÁC NHẬN PHÊ DUYỆT BẢN NHÁP ("NHẤN OK CHO XUẤT PDF")
+       SHARED MODAL 10: XEM TRƯỚC HTML / BẢN IN A4
        ====================================================================== -->
-  <dialog id="modal-approve-export" class="seline-dialog">
+  <dialog id="modal-html-preview" class="seline-dialog" style="max-width: 960px; width: 95vw;">
     <div class="dialog-header">
       <div>
-        <div class="caption-text">PHÊ DUYỆT BẢN NHÁP CUỐI CÙNG</div>
-        <h3 class="subheading" style="margin-top: 2px;">Xác nhận đánh giá của Admin &amp; Xuất PDF</h3>
+        <div id="html-preview-kicker" hidden></div>
+        <h3 class="subheading" id="html-preview-title">Bản xem trước</h3>
       </div>
-      <button type="button" class="btn-ghost btn-sm" onclick="closeDialog('modal-approve-export')">Quay lại sửa</button>
-    </div>
-
-    <div style="font-size: 13.5px; color: var(--color-ink-black); margin-bottom: 12px;">
-      Bản nháp đã được cập nhật với các chỉ số và nhận xét mới nhất. Vui lòng kiểm tra tóm tắt trước khi nhấn <strong>OK · Xuất PDF</strong>:
-    </div>
-
-    <div class="flat-card" style="background: var(--color-stone-canvas); padding: 14px; box-shadow: none; font-size: 13px; display: flex; flex-direction: column; gap: 8px;" id="approve-summary-box">
-      <!-- Populated dynamically -->
-    </div>
-
-    <div class="dialog-footer">
-      <button type="button" class="btn-ghost" onclick="closeDialog('modal-approve-export')">Chỉnh sửa lại bản nháp</button>
-      <button type="button" class="btn-outline-cyan" onclick="confirmAndExportPDF()">
-        ✓ OK · Duyệt &amp; Xuất File PDF
-      </button>
-    </div>
-  </dialog>
-
-  <!-- ======================================================================
-       MODAL 8: GIA HẠN / CẬP NHẬT LẠI COOKIE & TOKEN KHI HẾT HẠN (GIỮ NGUYÊN DỰ ÁN)
-       ====================================================================== -->
-  <dialog id="modal-renew-cookie" class="seline-dialog">
-    <div class="dialog-header">
-      <div>
-        <div class="caption-text">GIA HẠN PHIÊN ĐĂNG NHẬP TÀI KHOẢN ADS</div>
-        <h3 class="subheading" style="margin-top: 2px;" id="renew-modal-account-title">
-          Cập nhật lại Cookie / Token mới
-        </h3>
-      </div>
-      <button type="button" class="btn-ghost btn-sm" onclick="closeDialog('modal-renew-cookie')">Đóng</button>
-    </div>
-
-    <div class="flat-card" style="background: var(--color-stone-canvas); padding: 12px 14px; margin-bottom: 14px; box-shadow: none; font-size: 12.5px; color: var(--color-ink-black);">
-      <strong>🔒 An toàn dữ liệu SQLite:</strong> Khi Cookie cũ hết hạn (do đổi mật khẩu, đăng xuất hoặc quá hạn phiên <code>xs</code>), toàn bộ <strong>Dự án đang nối</strong>, <strong>Bảng chỉ số đã quét</strong> và <strong>Lịch sử báo cáo PDF</strong> trong Database vẫn được giữ nguyên 100%. Bạn chỉ cần dán Cookie hoặc Access Token mới vào bên dưới để kích hoạt lại phiên quét.
-    </div>
-
-    <form id="form-renew-cookie" onsubmit="handleSaveRenewedCookie(event)">
-      <input type="hidden" id="renew-acc-id-hidden" />
-
-      <div class="form-group">
-        <label class="form-label" for="renew-cookie-input">
-          <span>1. Dán Chuỗi Cookie Mới (`c_user=...; xs=...; fr=...`)</span>
-        </label>
-        <textarea id="renew-cookie-input" class="seline-textarea" style="min-height: 90px;" placeholder="Dán chuỗi Cookie mới lấy từ F12 -> Network -> Cookie của trình duyệt vào đây..."></textarea>
-      </div>
-
-      <div class="form-group">
-        <label class="form-label" for="renew-token-input">
-          <span>2. Hoặc dán Access Token <strong>EAAG...</strong> (Ưu tiên dùng <code>EAAG</code> vì một số <code>EAAB</code> bị Meta báo <em>Error loading application</em>)</span>
-          <button type="button" class="btn-ghost btn-sm" style="height: 22px; padding: 0 8px; font-size: 11px;" onclick="document.getElementById('renew-token-input').value = '';">Xóa Token cũ</button>
-        </label>
-        <input type="text" id="renew-token-input" class="seline-input" placeholder="EAAG... (Mở business.facebook.com/content_management -> Ctrl+U -> Ctrl+F tìm EAAG — hoặc để trống để tự lấy từ Cookie)" />
-      </div>
-
-      <div class="dialog-footer">
-        <button type="button" class="btn-ghost" onclick="closeDialog('modal-renew-cookie')">Hủy</button>
-        <button type="submit" class="btn-outline-cyan">Lưu &amp; Kích hoạt lại Tài khoản Ads</button>
-      </div>
-    </form>
-  </dialog>
-
-  <!-- ======================================================================
-       MODAL 9: CHỌN DỰ ÁN BÁO CÁO, CHỌN GIỜ VÀ NGÀY
-       ====================================================================== -->
-  <dialog id="modal-select-report" class="seline-dialog">
-    <div class="dialog-header">
-      <div>
-        <div class="caption-text">THIẾT LẬP NHANH BÁO CÁO PDF</div>
-        <h3 class="subheading" style="margin-top: 2px;">Chọn Dự án Báo cáo, Giờ &amp; Ngày</h3>
-      </div>
-      <button type="button" class="btn-ghost btn-sm" onclick="closeDialog('modal-select-report')">Đóng</button>
-    </div>
-
-    <div id="report-picker-empty-warning" style="display: none; padding: 14px; background: var(--color-stone-canvas); border: 1px solid var(--color-stone-border); border-radius: 8px; margin-bottom: 14px; font-size: 13px;">
-      Chưa có dự án nào trong hệ thống. Hãy nhấn <strong>+ Tạo dự án mới</strong> trước khi lập báo cáo.
-    </div>
-
-    <form id="form-select-report" onsubmit="handleApplyReportPicker(event, false)">
-      <div class="form-group">
-        <label class="form-label" for="report-picker-project">
-          <span>1. Chọn Dự án cần xuất báo cáo *</span>
-        </label>
-        <select id="report-picker-project" class="seline-select" onchange="onChangeReportPickerProject(this.value)" required>
-          <!-- Populated dynamically -->
-        </select>
-      </div>
-
-      <div style="background: var(--color-stone-canvas); border: 1px solid var(--color-stone-border); border-radius: 8px; padding: 12px 14px; margin-bottom: 14px;">
-        <div style="font-size: 12px; font-weight: 600; color: var(--color-ink-black); margin-bottom: 10px;">
-          2. Chọn Khoảng Ngày &amp; Giờ thống kê dữ liệu
-        </div>
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px;">
-          <div class="form-group" style="margin-bottom: 0;">
-            <label class="form-label" for="report-picker-start-date">Từ ngày *</label>
-            <input type="date" id="report-picker-start-date" class="seline-input" required />
-          </div>
-          <div class="form-group" style="margin-bottom: 0;">
-            <label class="form-label" for="report-picker-start-time">Từ giờ *</label>
-            <input type="time" id="report-picker-start-time" class="seline-input" value="00:00" required />
-          </div>
-        </div>
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
-          <div class="form-group" style="margin-bottom: 0;">
-            <label class="form-label" for="report-picker-end-date">Đến ngày *</label>
-            <input type="date" id="report-picker-end-date" class="seline-input" required />
-          </div>
-          <div class="form-group" style="margin-bottom: 0;">
-            <label class="form-label" for="report-picker-end-time">Đến giờ *</label>
-            <input type="time" id="report-picker-end-time" class="seline-input" value="23:59" required />
-          </div>
-        </div>
-      </div>
-
-      <div style="background: var(--color-stone-canvas); border: 1px solid var(--color-stone-border); border-radius: 8px; padding: 12px 14px; margin-bottom: 14px;">
-        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px;">
-          <span style="font-size: 12px; font-weight: 600; color: var(--color-ink-black);">
-            3. Chọn Ngày &amp; Giờ lập / xuất báo cáo (In trên đầu trang PDF)
-          </span>
-          <button type="button" class="btn-ghost btn-sm" onclick="setNowForPickerReportTime()">
-            🕒 Lấy giờ hiện tại
-          </button>
-        </div>
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
-          <div class="form-group" style="margin-bottom: 0;">
-            <label class="form-label" for="report-picker-gen-date">Ngày lập báo cáo</label>
-            <input type="date" id="report-picker-gen-date" class="seline-input" />
-          </div>
-          <div class="form-group" style="margin-bottom: 0;">
-            <label class="form-label" for="report-picker-gen-time">Giờ lập báo cáo</label>
-            <input type="time" id="report-picker-gen-time" class="seline-input" />
-          </div>
-        </div>
-      </div>
-
-      <div class="dialog-footer" style="justify-content: space-between; flex-wrap: wrap;">
-        <button type="button" class="btn-ghost" onclick="closeDialog('modal-select-report')">Hủy</button>
-        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-          <button type="submit" class="btn-ghost">
-            Mở Bản xem trước PDF →
-          </button>
-          <button type="button" class="btn-outline-cyan" onclick="handleApplyReportPicker(event, true)">
-            ↻ Quét dữ liệu mới &amp; Mở Báo cáo
-          </button>
-        </div>
-      </div>
-    </form>
-  </dialog>
-
-  <!-- ======================================================================
-       MODAL 10: TẠO ĐỢT BÁO CÁO HÀNG LOẠT (CHỌN DANH SÁCH DỰ ÁN + NGÀY & GIỜ)
-       ====================================================================== -->
-  <dialog id="modal-create-batch" class="seline-dialog" style="max-width: 680px;">
-    <div class="dialog-header">
-      <div>
-        <div class="caption-text">BÁO CÁO HÀNG LOẠT ĐA DỰ ÁN</div>
-        <h3 class="subheading" style="margin-top: 2px;">Chọn Danh sách Dự án &amp; Thời gian làm Báo cáo</h3>
-      </div>
-      <button type="button" class="btn-ghost btn-sm" onclick="closeDialog('modal-create-batch')">Đóng</button>
-    </div>
-
-    <div id="batch-create-empty-warning" style="display: none; padding: 14px; background: var(--color-stone-canvas); border: 1px solid var(--color-stone-border); border-radius: 8px; margin-bottom: 14px; font-size: 13px;">
-      Chưa có dự án nào trong hệ thống. Hãy nhấn <strong>+ Tạo dự án mới</strong> trước khi tạo đợt báo cáo hàng loạt.
-    </div>
-
-    <form id="form-create-batch" onsubmit="handleCreateBatchSubmit(event, 'draft')">
-      <div class="form-group">
-        <label class="form-label" for="batch-name-input">1. Tên đợt báo cáo hàng loạt *</label>
-        <input type="text" id="batch-name-input" class="seline-input" placeholder="VD: Báo cáo tuần 21/11 – 27/11/2026" required />
-      </div>
-
-      <div class="form-group">
-        <div class="form-label" style="margin-bottom: 6px;">
-          <span>2. Chọn danh sách Dự án cần báo cáo * (<strong id="batch-selected-proj-count">0</strong> dự án đã chọn)</span>
-          <div style="display: inline-flex; gap: 6px;">
-            <button type="button" class="btn-ghost btn-sm" style="height: 22px; padding: 0 8px; font-size: 11px;" onclick="toggleAllBatchProjectCheckboxes(true)">Chọn tất cả</button>
-            <button type="button" class="btn-ghost btn-sm" style="height: 22px; padding: 0 8px; font-size: 11px;" onclick="toggleAllBatchProjectCheckboxes(false)">Bỏ chọn</button>
-          </div>
-        </div>
-        <div id="batch-projects-checklist" class="batch-checklist-box">
-          <!-- Populated dynamically by app.js -->
-        </div>
-      </div>
-
-      <div style="background: var(--color-stone-canvas); border: 1px solid var(--color-stone-border); border-radius: 8px; padding: 12px 14px; margin-bottom: 12px;">
-        <div style="font-size: 12px; font-weight: 600; color: var(--color-ink-black); margin-bottom: 8px;">
-          3. Khoảng Ngày &amp; Giờ thống kê dữ liệu cho đợt báo cáo
-        </div>
-        <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px;">
-          <div>
-            <label style="display: block; font-size: 11px; color: var(--color-warm-gray); margin-bottom: 3px;" for="batch-start-date">Từ ngày *</label>
-            <input type="date" id="batch-start-date" class="seline-input" style="padding: 6px 8px; font-size: 12px;" required />
-          </div>
-          <div>
-            <label style="display: block; font-size: 11px; color: var(--color-warm-gray); margin-bottom: 3px;" for="batch-start-time">Từ giờ *</label>
-            <input type="time" id="batch-start-time" class="seline-input" style="padding: 6px 8px; font-size: 12px;" value="00:00" required />
-          </div>
-          <div>
-            <label style="display: block; font-size: 11px; color: var(--color-warm-gray); margin-bottom: 3px;" for="batch-end-date">Đến ngày *</label>
-            <input type="date" id="batch-end-date" class="seline-input" style="padding: 6px 8px; font-size: 12px;" required />
-          </div>
-          <div>
-            <label style="display: block; font-size: 11px; color: var(--color-warm-gray); margin-bottom: 3px;" for="batch-end-time">Đến giờ *</label>
-            <input type="time" id="batch-end-time" class="seline-input" style="padding: 6px 8px; font-size: 12px;" value="23:59" required />
-          </div>
-        </div>
-      </div>
-
-      <div style="background: var(--color-stone-canvas); border: 1px solid var(--color-stone-border); border-radius: 8px; padding: 12px 14px; margin-bottom: 12px;">
-        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
-          <span style="font-size: 12px; font-weight: 600; color: var(--color-ink-black);">
-            4. Ngày &amp; Giờ làm / lập báo cáo
-          </span>
-          <button type="button" class="btn-ghost btn-sm" onclick="setNowForBatchModalTime()">
-            🕒 Lấy giờ hiện tại
-          </button>
-        </div>
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
-          <div>
-            <label style="display: block; font-size: 11px; color: var(--color-warm-gray); margin-bottom: 3px;" for="batch-gen-date">Ngày làm báo cáo</label>
-            <input type="date" id="batch-gen-date" class="seline-input" style="padding: 6px 8px; font-size: 12px;" />
-          </div>
-          <div>
-            <label style="display: block; font-size: 11px; color: var(--color-warm-gray); margin-bottom: 3px;" for="batch-gen-time">Giờ làm báo cáo</label>
-            <input type="time" id="batch-gen-time" class="seline-input" style="padding: 6px 8px; font-size: 12px;" />
-          </div>
-        </div>
-      </div>
-
-      <div style="display: flex; flex-direction: column; gap: 7px; margin-bottom: 14px; font-size: 12.5px; color: var(--color-ink-black);">
-        <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
-          <input type="checkbox" id="batch-auto-suggest-eval" checked />
-          <span>Tự động gợi ý sẵn nội dung <strong>KẾT QUẢ / ĐÁNH GIÁ / TỐI ƯU</strong> để Admin chỉnh sửa nhanh</span>
-        </label>
-        <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
-          <input type="checkbox" id="batch-sync-live-first" />
-          <span>Quét lại số liệu mới nhất từ Meta Ads cho các dự án đã chọn theo ngày vừa chọn trước khi tạo nháp</span>
-        </label>
-      </div>
-
-      <div class="dialog-footer" style="justify-content: space-between; flex-wrap: wrap;">
-        <button type="button" class="btn-ghost" onclick="closeDialog('modal-create-batch')">Hủy</button>
-        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-          <button type="submit" class="btn-ghost">
-            📝 Tạo danh sách Nháp
-          </button>
-          <button type="button" class="btn-outline-cyan" onclick="handleCreateBatchSubmit(event, 'pending_approval')">
-            ⏳ Tạo &amp; Chuyển Chờ duyệt ngay
-          </button>
-        </div>
-      </div>
-    </form>
-  </dialog>
-
-  <!-- ======================================================================
-       MODAL 11: XEM TRƯỚC A4 CỦA 1 DỰ ÁN TRONG ĐỢT BÁO CÁO HÀNG LOẠT
-       ====================================================================== -->
-  <dialog id="modal-batch-preview" class="seline-dialog" style="max-width: 960px; width: 95vw;">
-    <div class="dialog-header">
-      <div>
-        <div class="caption-text">XEM TRƯỚC FILE PDF SẼ ĐÓNG GÓI TRONG ZIP</div>
-        <h3 class="subheading" id="batch-preview-modal-title" style="margin-top: 2px;">Bản xem trước A4</h3>
-      </div>
-      <div style="display: flex; gap: 8px;">
-        <button type="button" class="btn-outline-cyan btn-sm" id="batch-preview-approve-btn" onclick="">
-          ✓ Duyệt OK dự án này
-        </button>
-        <button type="button" class="btn-ghost btn-sm" onclick="closeDialog('modal-batch-preview')">Đóng</button>
+      <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+        <div id="html-preview-actions" style="display: inline-flex; gap: 8px; flex-wrap: wrap;"></div>
+        <button type="button" class="btn-ghost btn-sm" data-close-dialog="modal-html-preview">Đóng</button>
       </div>
     </div>
-    <div style="max-height: 75vh; overflow-y: auto; background: var(--color-stone-canvas); padding: 18px; border-radius: 10px; border: 1px solid var(--color-stone-border);">
-      <div class="pdf-a4-sheet" id="batch-preview-a4-sheet">
-        <!-- Rendered by app.js -->
-      </div>
-    </div>
+    <div id="html-preview-body" style="max-height: 75vh; overflow-y: auto; background: var(--color-stone-canvas); padding: 18px; border-radius: 10px; border: 1px solid var(--color-stone-border);"></div>
   </dialog>
 
   <!-- Toast notifications -->
   <div class="toast-container" id="toast-container"></div>
 
-  <script src="app.js?v=20261216_1"></script>
+  <script type="module" src="/frontend/main.js"></script>
 </body>
 </html>
