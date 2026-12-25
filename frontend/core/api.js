@@ -75,6 +75,24 @@ export async function queryProjectWindow(payload) {
   });
 }
 
+export async function fetchCacheWindow(payload) {
+  return requestJson("/api/cache-window", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload || {}),
+    timeoutMs: 15000
+  });
+}
+
+export async function syncAccountChunk(payload) {
+  return requestJson("/api/sync-chunk", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload || {}),
+    timeoutMs: 35000
+  });
+}
+
 export async function exportBatchZip(payload) {
   const res = await fetch("/api/export-batch-zip", {
     method: "POST",

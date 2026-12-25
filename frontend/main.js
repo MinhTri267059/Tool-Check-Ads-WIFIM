@@ -3,7 +3,7 @@
  * Slim 52px Contextual Topbar & Date Popover, initializes shared modals, and starts clean-URL router.
  */
 
-import { fetchAppState, fetchDbStats } from "./core/api.js";
+import { fetchAppState, fetchCacheWindow, fetchDbStats } from "./core/api.js";
 import {
   buildFbDatePresets,
   computePreviousWindow,
@@ -19,7 +19,7 @@ import {
   openAddProjectModal,
   openLoginGuideModal,
   showToast,
-  syncSingleProject
+  syncProjectsChunked
 } from "./core/modals.js";
 import { createRouter } from "./core/router.js";
 import { store } from "./core/store.js";
@@ -28,6 +28,63 @@ import { icon } from "./shared/icons.js";
 const LOCAL_STORAGE_KEY = "seline_ads_state_v3_clean";
 let router = null;
 let isSyncing = false;
+let cancelSyncRequested = false;
+let cacheReqSeq = 0;
+let filterCacheTimer = null;
+
+async function refreshWindowCacheFromDb() {
+  const f = store.getDashboardFilter();
+  const projects = store.getState().projects || [];
+  const startDate = f.startDate || "";
+  const endDate = f.endDate || "";
+  const compareStartDate = f.compareStartDate || "";
+  const compareEndDate = f.compareEndDate || "";
+
+  if (projects.length === 0 || !startDate || !endDate) {
+    store.setWindowCacheState({
+      startDate,
+      endDate,
+      compareStartDate,
+      compareEndDate,
+      loading: false,
+      projectsById: {}
+    });
+    return;
+  }
+
+  const seq = ++cacheReqSeq;
+  store.setWindowCacheState({
+    loading: true,
+    startDate,
+    endDate,
+    compareStartDate,
+    compareEndDate
+  });
+
+  try {
+    const res = await fetchCacheWindow({
+      projectIds: projects.map((p) => p.id),
+      startDate,
+      endDate,
+      compareStartDate,
+      compareEndDate,
+      todayIso: getLocalIsoDate()
+    });
+    if (seq !== cacheReqSeq) return;
+    store.setWindowCacheState({
+      startDate,
+      endDate,
+      compareStartDate,
+      compareEndDate,
+      loading: false,
+      projectsById: res?.projectsById || res?.projects || {}
+    });
+  } catch (_) {
+    if (seq === cacheReqSeq) {
+      store.setWindowCacheState({ loading: false });
+    }
+  }
+}
 
 export function computeTopbarBreadcrumb(route, state = {}) {
   const pathname = route?.pathname || "/dashboard";
@@ -432,10 +489,36 @@ function wireFilterBarEvents() {
   cmpStartEl?.addEventListener("change", handleCustomCompareChange);
   cmpEndEl?.addEventListener("change", handleCustomCompareChange);
 
-  document.getElementById("btn-manual-sync")?.addEventListener("click", triggerManualSync);
+  document.getElementById("btn-manual-sync")?.addEventListener("click", () => {
+    triggerManualSync({ forceRefresh: false });
+  });
+
+  if (typeof window !== "undefined") {
+    window.addEventListener("seline:filter-change", () => {
+      if (filterCacheTimer) clearTimeout(filterCacheTimer);
+      filterCacheTimer = setTimeout(() => {
+        filterCacheTimer = null;
+        refreshWindowCacheFromDb();
+      }, 60);
+    });
+  }
+
+  document.addEventListener("click", (e) => {
+    const actionEl = e.target?.closest?.("[data-cache-action]");
+    if (!actionEl) return;
+    const action = actionEl.getAttribute("data-cache-action");
+    if (action === "sync-missing") {
+      triggerManualSync({ forceRefresh: false });
+    } else if (action === "force-resync") {
+      triggerManualSync({ forceRefresh: true });
+    } else if (action === "cancel-sync") {
+      cancelSyncRequested = true;
+      showToast("Đang dừng sau khi hoàn tất chặng hiện tại...", "info");
+    }
+  });
 }
 
-async function triggerManualSync() {
+async function triggerManualSync(syncOpts = {}) {
   if (isSyncing) return;
   setDatePopoverOpen(false);
   const state = store.getState();
@@ -454,83 +537,66 @@ async function triggerManualSync() {
 
   const f = store.getDashboardFilter();
   const startDate = document.getElementById("fb-start-date")?.value || f.startDate || getLocalIsoDate();
-  const startTime = document.getElementById("fb-start-time")?.value || f.startTime || "00:00";
   const endDate = document.getElementById("fb-end-date")?.value || f.endDate || getLocalIsoDate();
-  const endTime = document.getElementById("fb-end-time")?.value || f.endTime || "23:59";
-  const cmpStart = document.getElementById("fb-cmp-start-date")?.value || f.compareStartDate;
-  const cmpEnd = document.getElementById("fb-cmp-end-date")?.value || f.compareEndDate;
-  const datePreset = document.getElementById("fb-date-preset")?.value || f.preset || "custom";
+  const cmpStart = document.getElementById("fb-cmp-start-date")?.value || f.compareStartDate || "";
+  const cmpEnd = document.getElementById("fb-cmp-end-date")?.value || f.compareEndDate || "";
+  const forceRefresh = Boolean(syncOpts && typeof syncOpts === "object" && syncOpts.forceRefresh);
 
   const btn = document.getElementById("btn-manual-sync");
   const origHtml = btn ? btn.innerHTML : "";
   isSyncing = true;
+  cancelSyncRequested = false;
   if (btn) {
     btn.disabled = true;
     btn.classList.add("spinning");
   }
 
-  let okCount = 0;
-  let lastError = "";
-  const failedProjects = [];
-  let totalSpend = 0;
-  let totalMessages = 0;
-
+  let syncRes = null;
   try {
-    for (let i = 0; i < targets.length; i++) {
-      const proj = targets[i];
-      if (btn) {
-        btn.innerHTML = `${icon("refresh", 14)}<span>Đang quét ${i + 1}/${targets.length}: ${escapeHtml(proj.name)}...</span>`;
-      }
-      const res = await syncSingleProject(proj.id, {
-        datePreset,
-        startDate,
-        startTime,
-        endDate,
-        endTime,
-        compareStartDate: cmpStart,
-        compareEndDate: cmpEnd
-      });
-      if (res.ok) {
-        okCount += 1;
-        totalSpend += res.totals.spend;
-        totalMessages += res.totals.messages;
-      } else {
-        lastError = res.error || "Lỗi đồng bộ";
-        failedProjects.push(proj.name);
-      }
-      if (i < targets.length - 1) {
-        await new Promise((r) => setTimeout(r, 400));
-      }
-    }
+    syncRes = await syncProjectsChunked(targets, {
+      startDate,
+      endDate,
+      compareStartDate: cmpStart,
+      compareEndDate: cmpEnd,
+      forceRefresh,
+      onProgress: (p) => {
+        if (btn) {
+          btn.innerHTML = `${icon("refresh", 14)}<span>Đang tải ${p.currentChunk}/${p.totalChunks}...</span>`;
+        }
+        store.setWindowCacheState({ syncProgress: p });
+      },
+      shouldAbort: () => cancelSyncRequested
+    });
   } finally {
     isSyncing = false;
+    cancelSyncRequested = false;
     if (btn) {
       btn.disabled = false;
       btn.classList.remove("spinning");
       btn.innerHTML = origHtml;
     }
+    store.setWindowCacheState({ syncProgress: null });
+    await refreshWindowCacheFromDb();
+    await store.persist(true);
+    fetchDbStats()
+      .then((stats) => {
+        if (stats) {
+          store.setState((prev) => ({ ...prev, dbStats: stats }));
+        }
+      })
+      .catch(() => {});
+    updateShellChrome(store.getState(), router?.getCurrentRoute());
   }
 
-  await store.persist(true);
-  updateShellChrome(store.getState(), router?.getCurrentRoute());
-
-  if (okCount === 0 && lastError) {
-    showToast(lastError, "err");
-  } else if (targets.length > 1) {
-    const failNote =
-      failedProjects.length > 0
-        ? ` · Lỗi ${failedProjects.length} dự án (${failedProjects.slice(0, 3).join(", ")}${failedProjects.length > 3 ? "..." : ""})`
-        : "";
-    showToast(
-      `Đã quét ${okCount}/${targets.length} dự án: Chi phí ${fmtVN(totalSpend)}đ · ${fmtVN(totalMessages)} tin nhắn${failNote}`,
-      failedProjects.length > 0 ? "warn" : "ok"
-    );
+  if (!syncRes) return;
+  if (syncRes.cancelled) {
+    showToast(`Đã dừng sau khi lưu ${syncRes.syncedChunks}/${syncRes.totalChunks} chặng vào cache.`, "warn");
+  } else if (syncRes.skippedFromCache) {
+    showToast("Toàn bộ ngày trong kỳ đã có sẵn trong bộ nhớ máy.", "ok");
+  } else if (syncRes.ok) {
+    showToast(`Đã đồng bộ xong ${syncRes.syncedChunks} chặng 30 ngày vào bộ nhớ máy.`, "ok");
   } else {
-    const p = targets[0];
-    showToast(
-      `Đã cập nhật dự án ${p.name}: Chi phí ${fmtVN(totalSpend)}đ · ${fmtVN(totalMessages)} tin nhắn.`,
-      "ok"
-    );
+    showToast(syncRes.error || "Lỗi đồng bộ dữ liệu.", "err");
   }
 }
 
@@ -655,6 +721,7 @@ async function bootstrap() {
 
   updateShellChrome(store.getState(), null);
   await router.start();
+  refreshWindowCacheFromDb();
 }
 
 if (typeof document !== "undefined") {

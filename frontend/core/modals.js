@@ -3,7 +3,7 @@
  * Zero structural emojis; full cookie/OAuth/EAAG/project/batch validation preserved.
  */
 
-import { syncAccountData } from "./api.js";
+import { fetchCacheWindow, syncAccountChunk, syncAccountData } from "./api.js";
 import {
   computePreviousWindow,
   escapeHtml,
@@ -428,6 +428,259 @@ export async function syncSingleProject(projectId, opts = {}) {
   });
 
   return { ok: true, totals, timeStr, project: updatedProject };
+}
+
+function parseIsoUtcMs(isoStr) {
+  const m = String(isoStr || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return NaN;
+  return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+}
+
+function formatUtcMsToIso(ms) {
+  const d = new Date(ms);
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(d.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+/**
+ * Split [startDate, endDate] (clamped to todayIso if provided) into <= maxDays chunks.
+ */
+export function buildThirtyDayChunks(startDate, endDate, maxDays = 30, todayIso = "") {
+  const stepDays = Math.max(1, Number(maxDays) || 30);
+  const effEnd = todayIso && endDate && endDate > todayIso ? todayIso : endDate;
+  const startMs = parseIsoUtcMs(startDate);
+  const endMs = parseIsoUtcMs(effEnd);
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || startMs > endMs) {
+    return [];
+  }
+
+  const DAY_MS = 86400000;
+  const chunks = [];
+  let cursorMs = startMs;
+  while (cursorMs <= endMs) {
+    const chunkEndMs = Math.min(endMs, cursorMs + (stepDays - 1) * DAY_MS);
+    const days = Math.round((chunkEndMs - cursorMs) / DAY_MS) + 1;
+    chunks.push({
+      startDate: formatUtcMsToIso(cursorMs),
+      endDate: formatUtcMsToIso(chunkEndMs),
+      days
+    });
+    cursorMs = chunkEndMs + DAY_MS;
+  }
+  return chunks;
+}
+
+/**
+ * Progressively sync target projects in <=30-day chunks, skipping dates already cached in SQLite
+ * unless forceRefresh is true. Supports live progress callbacks and cancellation after current chunk.
+ */
+export async function syncProjectsChunked(targetProjects = [], opts = {}) {
+  const projects = Array.isArray(targetProjects) ? targetProjects.filter(Boolean) : [];
+  if (projects.length === 0) {
+    return { ok: false, error: "Chưa có dự án nào để đồng bộ.", syncedChunks: 0, totalChunks: 0 };
+  }
+
+  const {
+    startDate = "",
+    endDate = "",
+    compareStartDate = "",
+    compareEndDate = "",
+    forceRefresh = false,
+    onProgress = null,
+    shouldAbort = null
+  } = opts;
+
+  const todayIso = opts.todayIso || getLocalIsoDate();
+  const effectiveStart = startDate || todayIso;
+  const rawEnd = endDate || effectiveStart;
+  const effectiveEnd = rawEnd > todayIso ? todayIso : rawEnd;
+
+  const startMs = parseIsoUtcMs(effectiveStart);
+  const endMs = parseIsoUtcMs(effectiveEnd);
+  const spanDays =
+    Number.isFinite(startMs) && Number.isFinite(endMs) && endMs >= startMs
+      ? Math.round((endMs - startMs) / 86400000) + 1
+      : 1;
+
+  let cacheWindowRes = null;
+  try {
+    cacheWindowRes = await fetchCacheWindow({
+      projectIds: projects.map((p) => p.id),
+      startDate: effectiveStart,
+      endDate: effectiveEnd,
+      compareStartDate,
+      compareEndDate,
+      todayIso
+    });
+  } catch (_) {
+    cacheWindowRes = null;
+  }
+
+  const state = store.getState();
+  const accById = new Map((state.accounts || []).map((a) => [a.id, a]));
+  const queue = [];
+  const seenKeys = new Set();
+
+  for (const proj of projects) {
+    const acc = accById.get(proj.accountId);
+    if (!acc) continue;
+
+    const winProj =
+      cacheWindowRes?.projectsById?.[proj.id] || cacheWindowRes?.projects?.[proj.id] || null;
+    const cov = winProj?.coverage || null;
+    const cmpCov = winProj?.compareCoverage || null;
+
+    let primaryChunks = [];
+    if (forceRefresh) {
+      primaryChunks = buildThirtyDayChunks(effectiveStart, effectiveEnd, 30, todayIso);
+    } else if (Array.isArray(cov?.syncChunks)) {
+      primaryChunks = cov.syncChunks;
+    } else if (Array.isArray(cov?.missingChunks)) {
+      primaryChunks = cov.missingChunks;
+    } else {
+      primaryChunks = buildThirtyDayChunks(effectiveStart, effectiveEnd, 30, todayIso);
+    }
+
+    const candidateChunks = [...primaryChunks];
+    if (spanDays <= 90 && !forceRefresh && Array.isArray(cmpCov?.missingChunks)) {
+      candidateChunks.push(...cmpCov.missingChunks);
+    }
+
+    for (const ch of candidateChunks) {
+      if (!ch?.startDate || !ch?.endDate) continue;
+      const dedupKey = `${acc.id}::${ch.startDate}::${ch.endDate}`;
+      if (seenKeys.has(dedupKey)) continue;
+      seenKeys.add(dedupKey);
+      queue.push({
+        projectId: proj.id,
+        projectName: proj.name,
+        accountId: acc.id,
+        startDate: ch.startDate,
+        endDate: ch.endDate
+      });
+    }
+  }
+
+  if (queue.length === 0) {
+    return { ok: true, syncedChunks: 0, totalChunks: 0, skippedFromCache: true };
+  }
+
+  const metadataFetchedAccs = new Set();
+  const activeTokenByAcc = new Map();
+  let done = 0;
+
+  for (let i = 0; i < queue.length; i++) {
+    if (i > 0 && shouldAbort?.()) {
+      return { ok: true, cancelled: true, syncedChunks: done, totalChunks: queue.length };
+    }
+
+    const item = queue[i];
+    const acc = accById.get(item.accountId);
+    if (!acc) continue;
+
+    onProgress?.({
+      active: true,
+      currentChunk: i + 1,
+      totalChunks: queue.length,
+      chunkStart: item.startDate,
+      chunkEnd: item.endDate,
+      accountId: item.accountId
+    });
+
+    let res = null;
+    let errMsg = "";
+    try {
+      res = await syncAccountChunk({
+        projectId: item.projectId,
+        accountId: item.accountId,
+        cookie: acc.rawCredential || "",
+        accessToken: activeTokenByAcc.get(acc.id) || acc.accessToken || "",
+        chunkStart: item.startDate,
+        chunkEnd: item.endDate,
+        includeMetadata: !metadataFetchedAccs.has(acc.id),
+        todayIso
+      });
+      if (!res || !res.ok) {
+        errMsg = res?.error || "Lỗi đồng bộ chặng từ /api/sync-chunk.";
+      }
+    } catch (err) {
+      errMsg =
+        err && err.name === "AbortError"
+          ? `Quá thời gian chờ (35s) ở chặng ${item.startDate} – ${item.endDate} (${acc.id}).`
+          : err?.message || "Không thể kết nối tới backend /api/sync-chunk.";
+    }
+
+    const now = new Date();
+    const fullTimeStr = `${getLocalIsoDate(now)} ${now.toTimeString().slice(0, 8)}`;
+
+    if (errMsg) {
+      const low = errMsg.toLowerCase();
+      const isAuthExpired =
+        low.includes("chuyển hướng tới trang đăng nhập") ||
+        low.includes("checkpoint") ||
+        low.includes("error 190") ||
+        low.includes("http 401");
+
+      store.setState((prev) => ({
+        ...prev,
+        accounts: prev.accounts.map((a) =>
+          a.id === acc.id && isAuthExpired
+            ? { ...a, status: "expired", health: "cookie_expired" }
+            : a
+        ),
+        syncLogs: [
+          {
+            time: fullTimeStr,
+            type: "error",
+            message: `TK [${acc.id}] · Chặng ${item.startDate}–${item.endDate}: ${errMsg} (${done}/${queue.length} chặng trước đó đã được lưu an toàn vào cache)`
+          },
+          ...(prev.syncLogs || [])
+        ]
+      }));
+      return { ok: false, error: errMsg, syncedChunks: done, totalChunks: queue.length };
+    }
+
+    done += 1;
+    metadataFetchedAccs.add(acc.id);
+    if (res.refreshedToken) {
+      activeTokenByAcc.set(acc.id, res.refreshedToken);
+    }
+
+    store.setState((prev) => ({
+      ...prev,
+      accounts: prev.accounts.map((a) =>
+        a.id === acc.id
+          ? {
+              ...a,
+              accessToken: res.refreshedToken || a.accessToken,
+              status: "active",
+              health: "healthy",
+              lastChecked: fullTimeStr
+            }
+          : a
+      )
+    }));
+  }
+
+  const now = new Date();
+  const timeStr = now.toTimeString().slice(0, 5);
+  const fullTimeStr = `${getLocalIsoDate(now)} ${now.toTimeString().slice(0, 8)}`;
+  store.setState((prev) => ({
+    ...prev,
+    lastSync: timeStr,
+    syncLogs: [
+      {
+        time: fullTimeStr,
+        type: "manual",
+        message: `Đồng bộ theo chặng hoàn tất: ${done}/${queue.length} chặng (${formatIsoToVNDate(effectiveStart)} – ${formatIsoToVNDate(effectiveEnd)}) đã lưu vào cache.`
+      },
+      ...(prev.syncLogs || [])
+    ]
+  }));
+
+  return { ok: true, syncedChunks: queue.length, totalChunks: queue.length };
 }
 
 /* ==========================================================================

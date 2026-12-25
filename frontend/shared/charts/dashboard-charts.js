@@ -16,6 +16,7 @@ import {
   rollupAdGroupsByAdSet
 } from "../adgroups.js";
 import { CHART_FONT_FAMILY, SELINE_COLORS, SELINE_PALETTE } from "./seline-theme.js";
+import { bucketDailyRows, getGranularityBadgeLabel } from "./date-bucketing.js";
 
 function truncateLabel(text, maxLen = 26) {
   const s = String(text || "").trim();
@@ -436,9 +437,9 @@ export function buildDashboardProjectComboOption(
  */
 export function buildDashboardDailyTrendOption(
   projects,
-  { startDate, endDate, onlyActive = true } = {}
+  { startDate, endDate, onlyActive = true, maxFillEndDate = "" } = {}
 ) {
-  const dayMap = new Map();
+  const allDailyRows = [];
   const perProjectWindow = [];
 
   for (const proj of projects || []) {
@@ -450,6 +451,7 @@ export function buildDashboardDailyTrendOption(
 
     for (const d of daily) {
       if (!d) continue;
+      allDailyRows.push(d);
       const iso = String(d.isoDate || "");
       if (iso) {
         if (startDate && iso < startDate) continue;
@@ -459,24 +461,8 @@ export function buildDashboardDailyTrendOption(
       if (!key) continue;
 
       hasDailyInWindow = true;
-      const spend = Number(d.spend) || 0;
-      const messages = Number(d.messages) || 0;
-      pSpend += spend;
-      pMsgs += messages;
-
-      if (!dayMap.has(key)) {
-        const vnLabel =
-          d.date || (iso ? formatIsoToVNDate(iso).slice(0, 5) : key);
-        dayMap.set(key, {
-          isoDate: iso || key,
-          dateLabel: vnLabel,
-          spend: 0,
-          messages: 0
-        });
-      }
-      const bucket = dayMap.get(key);
-      bucket.spend += spend;
-      bucket.messages += messages;
+      pSpend += Number(d.spend) || 0;
+      pMsgs += Number(d.messages) || 0;
     }
 
     if (!hasDailyInWindow) {
@@ -493,13 +479,16 @@ export function buildDashboardDailyTrendOption(
     });
   }
 
-  const dailyList = Array.from(dayMap.values()).sort((a, b) =>
-    a.isoDate.localeCompare(b.isoDate)
+  const { granularity, granularityLabel, buckets } = bucketDailyRows(
+    allDailyRows,
+    { startDate, endDate, maxFillEndDate }
   );
 
-  if (dailyList.length > 1) {
+  if (buckets.length > 1) {
     return {
       mode: "daily",
+      granularity,
+      granularityLabel,
       option: {
         grid: { top: 62, right: 48, bottom: 28, left: 54, containLabel: false },
         legend: {
@@ -513,8 +502,11 @@ export function buildDashboardDailyTrendOption(
             const list = Array.isArray(params) ? params : [params];
             const first = list[0];
             const d = first?.data || {};
+            const header =
+              d.tooltipTitle ||
+              (d.isoDate ? `Ngày ${formatIsoToVNDate(d.isoDate)}` : first?.name || "");
             return [
-              `<div style="font-weight:600;margin-bottom:4px;">Ngày ${escapeHtml(d.isoDate ? formatIsoToVNDate(d.isoDate) : first?.name || "")}</div>`,
+              `<div style="font-weight:600;margin-bottom:4px;">${escapeHtml(header)}</div>`,
               `<div>Tổng chi phí: <b>${fmtCurrency(d.spend || 0)}</b></div>`,
               `<div>Tổng tin nhắn: <b>${fmtVN(d.messages || 0)}</b></div>`
             ].join("");
@@ -522,7 +514,7 @@ export function buildDashboardDailyTrendOption(
         },
         xAxis: {
           type: "category",
-          data: dailyList.map((d) => d.dateLabel)
+          data: buckets.map((b) => b.label)
         },
         yAxis: [
           {
@@ -550,11 +542,12 @@ export function buildDashboardDailyTrendOption(
               opacity: 0.88,
               borderRadius: [3, 3, 0, 0]
             },
-            data: dailyList.map((d) => ({
-              value: d.spend,
-              isoDate: d.isoDate,
-              spend: d.spend,
-              messages: d.messages
+            data: buckets.map((b) => ({
+              value: b.spend,
+              isoDate: b.isoDate,
+              tooltipTitle: b.tooltipTitle,
+              spend: b.spend,
+              messages: b.messages
             }))
           },
           {
@@ -567,11 +560,12 @@ export function buildDashboardDailyTrendOption(
             itemStyle: { color: SELINE_COLORS.cyan },
             lineStyle: { color: SELINE_COLORS.cyan, width: 2.5 },
             areaStyle: { color: "rgba(59, 166, 241, 0.08)" },
-            data: dailyList.map((d) => ({
-              value: d.messages,
-              isoDate: d.isoDate,
-              spend: d.spend,
-              messages: d.messages
+            data: buckets.map((b) => ({
+              value: b.messages,
+              isoDate: b.isoDate,
+              tooltipTitle: b.tooltipTitle,
+              spend: b.spend,
+              messages: b.messages
             }))
           }
         ]
@@ -587,6 +581,8 @@ export function buildDashboardDailyTrendOption(
 
   return {
     mode: "single_day",
+    granularity: "single_day",
+    granularityLabel: getGranularityBadgeLabel("single_day"),
     option: {
       grid: { top: 58, right: 24, bottom: 26, left: 12, containLabel: true },
       legend: {

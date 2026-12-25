@@ -4,7 +4,7 @@ import json
 import os
 import sqlite3
 import sys
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_DB_PATH = os.path.join(REPO_ROOT, "ads_monitor.db")
@@ -179,6 +179,16 @@ def init_db() -> None:
             CREATE INDEX IF NOT EXISTS idx_daily_insights_account_date
                 ON campaign_daily_insights(account_id, iso_date);
 
+            -- 6b. Account Daily Cache Coverage Tracker
+            CREATE TABLE IF NOT EXISTS account_daily_cache (
+                account_id TEXT NOT NULL,
+                iso_date TEXT NOT NULL,
+                synced_at TEXT NOT NULL,
+                PRIMARY KEY (account_id, iso_date)
+            );
+            CREATE INDEX IF NOT EXISTS idx_account_daily_cache_date
+                ON account_daily_cache(account_id, iso_date);
+
             -- 7. Immutable Scan Snapshots Archive
             CREATE TABLE IF NOT EXISTS scan_snapshots (
                 snapshot_id TEXT PRIMARY KEY,
@@ -320,9 +330,22 @@ def init_db() -> None:
             for col_name, col_def in (
                 ("adset_id", "TEXT DEFAULT ''"),
                 ("ad_name", "TEXT DEFAULT ''"),
+                ("clicks", "INTEGER DEFAULT 0"),
+                ("cpc", "INTEGER DEFAULT 0"),
+                ("cpm", "INTEGER DEFAULT 0"),
+                ("ctr", "REAL DEFAULT 0"),
             ):
                 if col_name not in existing_daily_cols:
                     conn.execute(f"ALTER TABLE campaign_daily_insights ADD COLUMN {col_name} {col_def}")
+
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO account_daily_cache (account_id, iso_date, synced_at)
+            SELECT DISTINCT account_id, iso_date, datetime('now', 'localtime')
+            FROM campaign_daily_insights
+            WHERE account_id != '' AND iso_date != ''
+            """
+        )
 
     migrate_legacy_json_if_needed()
 
@@ -352,6 +375,7 @@ def get_db_stats() -> dict:
         proj_cnt = conn.execute("SELECT COUNT(*) FROM projects").fetchone()[0]
         camp_cnt = conn.execute("SELECT COUNT(*) FROM campaigns").fetchone()[0]
         daily_cnt = conn.execute("SELECT COUNT(*) FROM campaign_daily_insights").fetchone()[0]
+        cache_cnt = conn.execute("SELECT COUNT(*) FROM account_daily_cache").fetchone()[0]
         snap_cnt = conn.execute("SELECT COUNT(*) FROM scan_snapshots").fetchone()[0]
         rep_cnt = conn.execute("SELECT COUNT(*) FROM printed_reports").fetchone()[0]
         log_cnt = conn.execute("SELECT COUNT(*) FROM sync_logs").fetchone()[0]
@@ -369,6 +393,7 @@ def get_db_stats() -> dict:
             "projects": proj_cnt,
             "campaigns": camp_cnt,
             "campaign_daily_insights": daily_cnt,
+            "account_daily_cache": cache_cnt,
             "scan_snapshots": snap_cnt,
             "printed_reports": rep_cnt,
             "batch_reports": batch_cnt,
@@ -985,6 +1010,828 @@ def sync_full_state_to_db(state: dict) -> None:
             )
 
 
+def _parse_iso_date(value: str) -> date | None:
+    try:
+        return date.fromisoformat(str(value or "").strip())
+    except ValueError:
+        return None
+
+
+def _build_date_chunks(sorted_dates: list[str], max_chunk_days: int, reason_fn) -> list[dict]:
+    """Group sorted ISO dates into contiguous runs and split runs exceeding max_chunk_days."""
+    if not sorted_dates:
+        return []
+    runs: list[list[str]] = []
+    current_run: list[str] = [sorted_dates[0]]
+    prev_dt = date.fromisoformat(sorted_dates[0])
+    for iso_d in sorted_dates[1:]:
+        cur_dt = date.fromisoformat(iso_d)
+        if (cur_dt - prev_dt).days == 1:
+            current_run.append(iso_d)
+        else:
+            runs.append(current_run)
+            current_run = [iso_d]
+        prev_dt = cur_dt
+    runs.append(current_run)
+
+    chunks: list[dict] = []
+    step = max(1, int(max_chunk_days or 30))
+    for run in runs:
+        for i in range(0, len(run), step):
+            sl = run[i : i + step]
+            chunks.append({
+                "startDate": sl[0],
+                "endDate": sl[-1],
+                "days": len(sl),
+                "reason": reason_fn(sl),
+            })
+    return chunks
+
+
+def _compute_rate_metrics(spend: int, impressions: int, clicks: int, engagement: int) -> tuple[int, int, float]:
+    cpc = round(spend / clicks) if clicks > 0 else (round(spend / engagement) if engagement > 0 else 0)
+    cpm = round((spend / impressions) * 1000) if impressions > 0 else 0
+    ctr = round((clicks / impressions) * 100, 2) if impressions > 0 and clicks > 0 else 0
+    return cpc, cpm, ctr
+
+
+def compute_account_cache_coverage(
+    account_id: str,
+    start_date: str,
+    end_date: str,
+    today_iso: str = "",
+    force_refresh: bool = False,
+    include_recent_refresh: bool = True,
+    max_chunk_days: int = 30,
+    attribution_days: int = 3,
+) -> dict:
+    """Compute cached date coverage for an ads account and plan <=30-day sync chunks."""
+    norm_account_id = str(account_id or "").strip()
+    s_dt = _parse_iso_date(start_date)
+    e_dt = _parse_iso_date(end_date)
+    t_dt = _parse_iso_date(today_iso) if str(today_iso or "").strip() else None
+
+    if e_dt is not None and t_dt is not None:
+        effective_end_dt = min(e_dt, t_dt)
+        effective_end = effective_end_dt.isoformat()
+    else:
+        effective_end_dt = e_dt
+        effective_end = end_date
+
+    if not norm_account_id or s_dt is None or effective_end_dt is None or s_dt > effective_end_dt:
+        return {
+            "accountId": norm_account_id,
+            "requestedStart": start_date,
+            "requestedEnd": end_date,
+            "effectiveEnd": effective_end,
+            "totalDays": 0,
+            "cachedDays": 0,
+            "missingDays": 0,
+            "isComplete": True,
+            "missingChunks": [],
+            "syncChunks": [],
+        }
+
+    total_days = (effective_end_dt - s_dt).days + 1
+    all_dates = [(s_dt + timedelta(days=i)).isoformat() for i in range(total_days)]
+
+    with get_connection() as conn:
+        rows = conn.execute(
+            "SELECT iso_date FROM account_daily_cache WHERE account_id = ? AND iso_date BETWEEN ? AND ?",
+            (norm_account_id, s_dt.isoformat(), effective_end),
+        ).fetchall()
+
+    cached_set = {r["iso_date"] for r in rows}
+    cached_days = len(cached_set)
+    missing_days = total_days - cached_days
+    is_complete = missing_days == 0
+
+    missing_dates = [d for d in all_dates if d not in cached_set]
+    missing_chunks = _build_date_chunks(missing_dates, max_chunk_days, lambda _s: "missing")
+
+    if force_refresh:
+        sync_chunks = _build_date_chunks(all_dates, max_chunk_days, lambda _s: "force")
+    else:
+        dates_to_sync = set(missing_dates)
+        if include_recent_refresh and t_dt is not None and attribution_days > 0:
+            recent_cutoff = (t_dt - timedelta(days=attribution_days - 1)).isoformat()
+            for d in all_dates:
+                if d >= recent_cutoff:
+                    dates_to_sync.add(d)
+        sorted_sync = sorted(dates_to_sync)
+        sync_chunks = _build_date_chunks(
+            sorted_sync,
+            max_chunk_days,
+            lambda sl: "missing" if any(d not in cached_set for d in sl) else "recent_refresh",
+        )
+
+    return {
+        "accountId": norm_account_id,
+        "requestedStart": start_date,
+        "requestedEnd": end_date,
+        "effectiveEnd": effective_end,
+        "totalDays": total_days,
+        "cachedDays": cached_days,
+        "missingDays": missing_days,
+        "isComplete": is_complete,
+        "missingChunks": missing_chunks,
+        "syncChunks": sync_chunks,
+    }
+
+
+def save_synced_chunk_to_db(
+    project_id: str,
+    account_id: str,
+    chunk_start: str,
+    chunk_end: str,
+    campaigns_meta: list[dict] | None,
+    daily_rows: list[dict] | None,
+    today_iso: str = "",
+) -> dict:
+    """Persist a synced <=30-day chunk of campaign metadata and daily insights, and mark coverage."""
+    norm_pid = str(project_id or "").strip()
+    norm_acc = str(account_id or "").strip()
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    rows_to_insert = daily_rows or []
+
+    with get_connection() as conn:
+        target_pids: list[str] = []
+        if norm_acc:
+            proj_rows = conn.execute(
+                "SELECT project_id FROM projects WHERE account_id = ? ORDER BY created_at ASC",
+                (norm_acc,),
+            ).fetchall()
+            target_pids = [r["project_id"] for r in proj_rows]
+        if norm_pid:
+            exists = conn.execute(
+                "SELECT 1 FROM projects WHERE project_id = ?",
+                (norm_pid,),
+            ).fetchone()
+            if exists and norm_pid not in target_pids:
+                target_pids.append(norm_pid)
+
+        if campaigns_meta:
+            existing_row_ids = {
+                r["row_id"] for r in conn.execute("SELECT row_id FROM campaigns").fetchall()
+            }
+            for pid in target_pids:
+                existing_camps = conn.execute(
+                    "SELECT row_id, ad_id, adset_id, campaign_name, adgroup_name, ad_name FROM campaigns WHERE project_id = ?",
+                    (pid,),
+                ).fetchall()
+                by_ad_id: dict[str, str] = {}
+                by_key: dict[tuple[str, str, str, str], str] = {}
+                for ec in existing_camps:
+                    ec_ad_id = str(ec["ad_id"] or "")
+                    if ec_ad_id:
+                        by_ad_id[ec_ad_id] = ec["row_id"]
+                    by_key[(
+                        str(ec["adset_id"] or ""),
+                        str(ec["campaign_name"] or ""),
+                        str(ec["adgroup_name"] or ""),
+                        str(ec["ad_name"] or ""),
+                    )] = ec["row_id"]
+
+                for idx, c in enumerate(campaigns_meta):
+                    c_campaign_id = str(c.get("campaignId") or "")
+                    c_campaign_name = str(c.get("campaignName") or "")
+                    c_adset_id = str(c.get("adsetId") or "")
+                    c_adset_name = str(c.get("adsetName") or c.get("name") or "")
+                    c_ad_id = str(c.get("adId") or "")
+                    c_ad_name = str(c.get("adName") or (c.get("name", "") if c_ad_id else ""))
+                    c_objective = str(c.get("objective") or "")
+                    c_status = str(c.get("status") or "paused")
+                    c_delivery = str(c.get("delivery") or "Đang tắt")
+                    c_budget_type = str(c.get("budgetType") or "Trọn đời")
+                    c_budget = int(c.get("budget", 0) or 0)
+
+                    matched_row_id = by_ad_id.get(c_ad_id) if c_ad_id else None
+                    if not matched_row_id:
+                        matched_row_id = by_key.get((c_adset_id, c_campaign_name, c_adset_name, c_ad_name))
+
+                    if matched_row_id:
+                        conn.execute(
+                            """
+                            UPDATE campaigns SET
+                                campaign_id = ?,
+                                campaign_name = ?,
+                                adset_id = ?,
+                                adgroup_name = ?,
+                                ad_id = ?,
+                                ad_name = ?,
+                                objective = ?,
+                                status = ?,
+                                delivery = ?,
+                                budget_type = ?,
+                                budget = ?,
+                                updated_at = ?
+                            WHERE row_id = ?
+                            """,
+                            (
+                                c_campaign_id,
+                                c_campaign_name,
+                                c_adset_id,
+                                c_adset_name,
+                                c_ad_id,
+                                c_ad_name,
+                                c_objective,
+                                c_status,
+                                c_delivery,
+                                c_budget_type,
+                                c_budget,
+                                now_str,
+                                matched_row_id,
+                            ),
+                        )
+                    else:
+                        base_id = str(c.get("id") or c_ad_id or c_adset_id or f"camp_{idx}")
+                        candidate_id = base_id if (len(target_pids) == 1 and base_id not in existing_row_ids) else f"{pid}_{base_id}"
+                        suffix = 1
+                        while candidate_id in existing_row_ids:
+                            candidate_id = f"{pid}_{base_id}_{suffix}"
+                            suffix += 1
+                        existing_row_ids.add(candidate_id)
+
+                        conn.execute(
+                            """
+                            INSERT INTO campaigns (
+                                row_id, project_id, account_id, campaign_id, campaign_name,
+                                adset_id, adgroup_name, ad_id, ad_name,
+                                objective, attribution_setting, result_type, budget_type, budget,
+                                status, delivery, include_in_report, updated_at
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+                            """,
+                            (
+                                candidate_id,
+                                pid,
+                                norm_acc,
+                                c_campaign_id,
+                                c_campaign_name,
+                                c_adset_id,
+                                c_adset_name,
+                                c_ad_id,
+                                c_ad_name,
+                                c_objective,
+                                str(c.get("attributionSetting") or "7 ngày click hoặc 1 ngày xem"),
+                                str(c.get("resultType") or "Kết quả chiến dịch"),
+                                c_budget_type,
+                                c_budget,
+                                c_status,
+                                c_delivery,
+                                now_str,
+                            ),
+                        )
+                        if c_ad_id:
+                            by_ad_id[c_ad_id] = candidate_id
+                        by_key[(c_adset_id, c_campaign_name, c_adset_name, c_ad_name)] = candidate_id
+
+        for pid in target_pids:
+            conn.execute(
+                "DELETE FROM campaign_daily_insights WHERE project_id = ? AND iso_date BETWEEN ? AND ?",
+                (pid, chunk_start, chunk_end),
+            )
+            for d in rows_to_insert:
+                iso_d = str(d.get("isoDate") or "").strip()
+                if not iso_d:
+                    continue
+                vn_d = str(d.get("date") or "").strip() or iso_d
+                d_ad_id = str(d.get("adId") or "")
+                d_ad_name = str(d.get("adName") or (d.get("name", "") if d_ad_id else ""))
+                d_adset_name = str(d.get("adsetName") or d.get("name", ""))
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO campaign_daily_insights (
+                        project_id, account_id, campaign_id, campaign_name,
+                        adset_id, adgroup_name, ad_id, ad_name,
+                        iso_date, vn_date, messages, orders, gmv, engagement,
+                        impressions, reach, spend, clicks, cpc, cpm, ctr
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        pid,
+                        norm_acc,
+                        str(d.get("campaignId") or ""),
+                        str(d.get("campaignName") or ""),
+                        str(d.get("adsetId") or ""),
+                        d_adset_name,
+                        d_ad_id,
+                        d_ad_name,
+                        iso_d,
+                        vn_d,
+                        int(d.get("messages", 0) or 0),
+                        int(d.get("orders", 0) or 0),
+                        int(d.get("gmv", 0) or 0),
+                        int(d.get("engagement", 0) or 0),
+                        int(d.get("impressions", 0) or 0),
+                        int(d.get("reach", 0) or 0),
+                        int(d.get("spend", 0) or 0),
+                        int(d.get("clicks", 0) or 0),
+                        int(d.get("cpc", 0) or 0),
+                        int(d.get("cpm", 0) or 0),
+                        float(d.get("ctr", 0) or 0),
+                    ),
+                )
+
+        marked_count = 0
+        if norm_acc:
+            cs_dt = _parse_iso_date(chunk_start)
+            ce_dt = _parse_iso_date(chunk_end)
+            t_dt = _parse_iso_date(today_iso) if str(today_iso or "").strip() else None
+            if cs_dt is not None and ce_dt is not None:
+                mark_end_dt = min(ce_dt, t_dt) if t_dt is not None else ce_dt
+                if cs_dt <= mark_end_dt:
+                    days = (mark_end_dt - cs_dt).days + 1
+                    for i in range(days):
+                        d_iso = (cs_dt + timedelta(days=i)).isoformat()
+                        conn.execute(
+                            "INSERT OR REPLACE INTO account_daily_cache (account_id, iso_date, synced_at) VALUES (?, ?, ?)",
+                            (norm_acc, d_iso, now_str),
+                        )
+                        marked_count += 1
+
+    return {"savedDays": marked_count, "dailyRowCount": len(rows_to_insert)}
+
+
+def _aggregate_window_rows(conn: sqlite3.Connection, filter_col: str, filter_val: str, w_start: str, w_end: str, deduplicate: bool):
+    if deduplicate:
+        sql = f"""
+            SELECT
+                ad_id,
+                adset_id,
+                campaign_name,
+                adgroup_name,
+                ad_name,
+                MAX(campaign_id) AS campaign_id,
+                SUM(messages) AS messages,
+                SUM(orders) AS orders,
+                SUM(gmv) AS gmv,
+                SUM(engagement) AS engagement,
+                SUM(impressions) AS impressions,
+                SUM(reach) AS reach,
+                SUM(spend) AS spend,
+                SUM(clicks) AS clicks
+            FROM (
+                SELECT
+                    iso_date,
+                    ad_id,
+                    adset_id,
+                    campaign_name,
+                    adgroup_name,
+                    ad_name,
+                    MAX(campaign_id) AS campaign_id,
+                    MAX(messages) AS messages,
+                    MAX(orders) AS orders,
+                    MAX(gmv) AS gmv,
+                    MAX(engagement) AS engagement,
+                    MAX(impressions) AS impressions,
+                    MAX(reach) AS reach,
+                    MAX(spend) AS spend,
+                    MAX(clicks) AS clicks
+                FROM campaign_daily_insights
+                WHERE {filter_col} = ? AND iso_date BETWEEN ? AND ?
+                GROUP BY iso_date, ad_id, adset_id, campaign_name, adgroup_name, ad_name
+            ) dedup
+            GROUP BY ad_id, adset_id, campaign_name, adgroup_name, ad_name
+        """
+    else:
+        sql = f"""
+            SELECT
+                ad_id,
+                adset_id,
+                campaign_name,
+                adgroup_name,
+                ad_name,
+                MAX(campaign_id) AS campaign_id,
+                SUM(messages) AS messages,
+                SUM(orders) AS orders,
+                SUM(gmv) AS gmv,
+                SUM(engagement) AS engagement,
+                SUM(impressions) AS impressions,
+                SUM(reach) AS reach,
+                SUM(spend) AS spend,
+                SUM(clicks) AS clicks
+            FROM campaign_daily_insights
+            WHERE {filter_col} = ? AND iso_date BETWEEN ? AND ?
+            GROUP BY ad_id, adset_id, campaign_name, adgroup_name, ad_name
+        """
+    return conn.execute(sql, (filter_val, w_start, w_end)).fetchall()
+
+
+def query_projects_cache_window(
+    project_ids: list[str] | None,
+    start_date: str,
+    end_date: str,
+    cmp_start: str = "",
+    cmp_end: str = "",
+    today_iso: str = "",
+) -> dict:
+    """Query multi-project cached metrics, historical ads, daily series, and cache coverage."""
+    if not cmp_start or not cmp_end:
+        cmp_start, cmp_end = _derive_previous_window(start_date, end_date)
+
+    s_dt = _parse_iso_date(start_date)
+    e_dt = _parse_iso_date(end_date)
+    day_span = max(1, (e_dt - s_dt).days + 1) if (s_dt is not None and e_dt is not None) else 1
+
+    out_by_pid: dict[str, dict] = {}
+    with get_connection() as conn:
+        if project_ids:
+            ph = ",".join("?" for _ in project_ids)
+            proj_rows = conn.execute(
+                f"SELECT project_id, account_id, start_date, end_date FROM projects WHERE project_id IN ({ph}) ORDER BY created_at ASC",
+                list(project_ids),
+            ).fetchall()
+        else:
+            proj_rows = conn.execute(
+                "SELECT project_id, account_id, start_date, end_date FROM projects ORDER BY created_at ASC"
+            ).fetchall()
+
+        for p in proj_rows:
+            pid = p["project_id"]
+            acc_id = str(p["account_id"] or "")
+            fact_count = conn.execute(
+                "SELECT COUNT(*) FROM campaign_daily_insights WHERE project_id = ?",
+                (pid,),
+            ).fetchone()[0]
+            acc_fact_count = (
+                conn.execute(
+                    "SELECT COUNT(*) FROM campaign_daily_insights WHERE account_id = ?",
+                    (acc_id,),
+                ).fetchone()[0]
+                if (fact_count == 0 and acc_id)
+                else fact_count
+            )
+            acc_cache_count = (
+                conn.execute(
+                    "SELECT COUNT(*) FROM account_daily_cache WHERE account_id = ?",
+                    (acc_id,),
+                ).fetchone()[0]
+                if acc_id
+                else 0
+            )
+            preserve_legacy_period = (
+                fact_count == 0
+                and acc_fact_count == 0
+                and acc_cache_count == 0
+                and start_date == str(p["start_date"] or "")
+                and end_date == str(p["end_date"] or "")
+            )
+            use_account_fallback = fact_count == 0 and bool(acc_id)
+            filter_col = "account_id" if use_account_fallback else "project_id"
+            filter_val = acc_id if use_account_fallback else pid
+
+            curr_rows = _aggregate_window_rows(conn, filter_col, filter_val, start_date, end_date, use_account_fallback)
+            prev_rows = _aggregate_window_rows(conn, filter_col, filter_val, cmp_start, cmp_end, use_account_fallback)
+
+            curr_by_ad_id: dict[str, sqlite3.Row] = {}
+            curr_by_key: dict[tuple, sqlite3.Row] = {}
+            curr_by_exact: dict[tuple[str, str, str, str, str], sqlite3.Row] = {}
+            for r in curr_rows:
+                if r["ad_id"]:
+                    curr_by_ad_id[r["ad_id"]] = r
+                curr_by_key[(r["adset_id"], r["campaign_name"], r["adgroup_name"], r["ad_name"])] = r
+                curr_by_key[(r["campaign_name"], r["adgroup_name"], r["ad_name"])] = r
+                curr_by_exact[(r["ad_id"], r["adset_id"], r["campaign_name"], r["adgroup_name"], r["ad_name"])] = r
+
+            prev_by_ad_id: dict[str, sqlite3.Row] = {}
+            prev_by_key: dict[tuple, sqlite3.Row] = {}
+            prev_by_exact: dict[tuple[str, str, str, str, str], sqlite3.Row] = {}
+            for r in prev_rows:
+                if r["ad_id"]:
+                    prev_by_ad_id[r["ad_id"]] = r
+                prev_by_key[(r["adset_id"], r["campaign_name"], r["adgroup_name"], r["ad_name"])] = r
+                prev_by_key[(r["campaign_name"], r["adgroup_name"], r["ad_name"])] = r
+                prev_by_exact[(r["ad_id"], r["adset_id"], r["campaign_name"], r["adgroup_name"], r["ad_name"])] = r
+
+            base_camps = conn.execute(
+                "SELECT * FROM campaigns WHERE project_id = ? ORDER BY row_id ASC",
+                (pid,),
+            ).fetchall()
+
+            matched_curr: set[tuple[str, str, str, str, str]] = set()
+            matched_prev: set[tuple[str, str, str, str, str]] = set()
+            updated_campaigns: list[dict] = []
+
+            for c in base_camps:
+                c_keys = set(c.keys())
+                c_adset_id = c["adset_id"] if "adset_id" in c_keys and c["adset_id"] else ""
+                c_ad_id = c["ad_id"] if "ad_id" in c_keys and c["ad_id"] else ""
+                c_ad_name = c["ad_name"] if "ad_name" in c_keys and c["ad_name"] else ""
+                c_adset_name = c["adgroup_name"] or ""
+
+                cr = (
+                    (curr_by_ad_id.get(c_ad_id) if c_ad_id else None)
+                    or curr_by_key.get((c_adset_id, c["campaign_name"], c_adset_name, c_ad_name))
+                    or curr_by_key.get((c["campaign_name"], c_adset_name, c_ad_name))
+                )
+                pr = (
+                    (prev_by_ad_id.get(c_ad_id) if c_ad_id else None)
+                    or prev_by_key.get((c_adset_id, c["campaign_name"], c_adset_name, c_ad_name))
+                    or prev_by_key.get((c["campaign_name"], c_adset_name, c_ad_name))
+                )
+
+                if cr is not None:
+                    matched_curr.add((cr["ad_id"], cr["adset_id"], cr["campaign_name"], cr["adgroup_name"], cr["ad_name"]))
+                if pr is not None:
+                    matched_prev.add((pr["ad_id"], pr["adset_id"], pr["campaign_name"], pr["adgroup_name"], pr["ad_name"]))
+
+                if preserve_legacy_period and cr is None:
+                    spend = int(c["spend"] or 0)
+                    messages = int(c["messages"] or 0)
+                    orders = int(c["orders"] or 0)
+                    gmv = int(c["gmv"] or 0)
+                    engagement = int(c["engagement"] or 0)
+                    impressions = int(c["impressions"] or 0)
+                    reach = int(c["reach"] or 0)
+                    cpc = int(c["cpc"] or 0)
+                    cpm = int(c["cpm"] or 0)
+                    ctr = float(c["ctr"] or 0)
+                    prev_spend_val = int(c["prev_spend"] or 0)
+                    prev_messages_val = int(c["prev_messages"] or 0)
+                    prev_gmv_val = int(c["prev_gmv"] or 0)
+                    prev_engagement_val = int(c["prev_engagement"] or 0)
+                    prev_reach_val = int(c["prev_reach"] or 0)
+                    prev_impressions_val = int(c["prev_impressions"] or 0)
+                else:
+                    spend = int(cr["spend"] or 0) if cr else 0
+                    messages = int(cr["messages"] or 0) if cr else 0
+                    orders = int(cr["orders"] or 0) if cr else 0
+                    gmv = int(cr["gmv"] or 0) if cr else 0
+                    engagement = int(cr["engagement"] or 0) if cr else 0
+                    impressions = int(cr["impressions"] or 0) if cr else 0
+                    reach = int(cr["reach"] or 0) if cr else 0
+                    clicks = int(cr["clicks"] or 0) if cr else 0
+                    cpc, cpm, ctr = _compute_rate_metrics(spend, impressions, clicks, engagement)
+                    prev_spend_val = int(pr["spend"] or 0) if pr else 0
+                    prev_messages_val = int(pr["messages"] or 0) if pr else 0
+                    prev_gmv_val = int(pr["gmv"] or 0) if pr else 0
+                    prev_engagement_val = int(pr["engagement"] or 0) if pr else 0
+                    prev_reach_val = int(pr["reach"] or 0) if pr else 0
+                    prev_impressions_val = int(pr["impressions"] or 0) if pr else 0
+
+                updated_campaigns.append({
+                    "id": c["row_id"],
+                    "campaignId": c["campaign_id"],
+                    "campaignName": c["campaign_name"],
+                    "adsetId": c_adset_id,
+                    "adsetName": c_adset_name,
+                    "adId": c_ad_id,
+                    "adName": c_ad_name,
+                    "name": c_ad_name or c_adset_name,
+                    "objective": c["objective"],
+                    "attributionSetting": c["attribution_setting"],
+                    "resultType": c["result_type"],
+                    "budgetType": c["budget_type"],
+                    "budget": c["budget"],
+                    "status": c["status"],
+                    "delivery": c["delivery"],
+                    "messages": messages,
+                    "orders": orders,
+                    "gmv": gmv,
+                    "engagement": engagement,
+                    "impressions": impressions,
+                    "reach": reach,
+                    "spend": spend,
+                    "prevSpend": prev_spend_val,
+                    "prevMessages": prev_messages_val,
+                    "prevGmv": prev_gmv_val,
+                    "prevEngagement": prev_engagement_val,
+                    "prevReach": prev_reach_val,
+                    "prevImpressions": prev_impressions_val,
+                    "cpm": cpm,
+                    "ctr": ctr,
+                    "cpc": cpc,
+                    "includeInReport": bool(c["include_in_report"]),
+                })
+
+            unmatched_keys = [
+                k for k in curr_by_exact.keys() if k not in matched_curr
+            ] + [
+                k for k in prev_by_exact.keys() if k not in matched_prev and k not in curr_by_exact
+            ]
+            for idx, exact_key in enumerate(unmatched_keys):
+                h_ad_id, h_adset_id, h_camp_name, h_adset_name, h_ad_name = exact_key
+                cr = curr_by_exact.get(exact_key)
+                pr = prev_by_exact.get(exact_key)
+                h_camp_id = (cr["campaign_id"] if cr and cr["campaign_id"] else "") or (
+                    pr["campaign_id"] if pr and pr["campaign_id"] else ""
+                )
+
+                spend = int(cr["spend"] or 0) if cr else 0
+                messages = int(cr["messages"] or 0) if cr else 0
+                orders = int(cr["orders"] or 0) if cr else 0
+                gmv = int(cr["gmv"] or 0) if cr else 0
+                engagement = int(cr["engagement"] or 0) if cr else 0
+                impressions = int(cr["impressions"] or 0) if cr else 0
+                reach = int(cr["reach"] or 0) if cr else 0
+                clicks = int(cr["clicks"] or 0) if cr else 0
+
+                cpc, cpm, ctr = _compute_rate_metrics(spend, impressions, clicks, engagement)
+
+                updated_campaigns.append({
+                    "id": h_ad_id or f"hist_{pid}_{idx}",
+                    "campaignId": h_camp_id,
+                    "campaignName": h_camp_name,
+                    "adsetId": h_adset_id,
+                    "adsetName": h_adset_name,
+                    "adId": h_ad_id,
+                    "adName": h_ad_name,
+                    "name": h_ad_name or h_adset_name,
+                    "objective": "",
+                    "attributionSetting": "7 ngày click hoặc 1 ngày xem",
+                    "resultType": "Kết quả chiến dịch",
+                    "budgetType": "Trọn đời",
+                    "budget": 0,
+                    "status": "paused",
+                    "delivery": "Đang tắt / Lưu trữ",
+                    "messages": messages,
+                    "orders": orders,
+                    "gmv": gmv,
+                    "engagement": engagement,
+                    "impressions": impressions,
+                    "reach": reach,
+                    "spend": spend,
+                    "prevSpend": int(pr["spend"] or 0) if pr else 0,
+                    "prevMessages": int(pr["messages"] or 0) if pr else 0,
+                    "prevGmv": int(pr["gmv"] or 0) if pr else 0,
+                    "prevEngagement": int(pr["engagement"] or 0) if pr else 0,
+                    "prevReach": int(pr["reach"] or 0) if pr else 0,
+                    "prevImpressions": int(pr["impressions"] or 0) if pr else 0,
+                    "cpm": cpm,
+                    "ctr": ctr,
+                    "cpc": cpc,
+                    "includeInReport": True,
+                })
+
+            daily_list: list[dict] = []
+            if day_span <= 45:
+                if use_account_fallback:
+                    daily_rows = conn.execute(
+                        """
+                        SELECT
+                            iso_date,
+                            MAX(vn_date) AS vn_date,
+                            MAX(campaign_id) AS campaign_id,
+                            campaign_name,
+                            adset_id,
+                            adgroup_name,
+                            ad_id,
+                            ad_name,
+                            MAX(messages) AS messages,
+                            MAX(orders) AS orders,
+                            MAX(gmv) AS gmv,
+                            MAX(engagement) AS engagement,
+                            MAX(impressions) AS impressions,
+                            MAX(reach) AS reach,
+                            MAX(spend) AS spend,
+                            MAX(clicks) AS clicks,
+                            MAX(cpc) AS cpc,
+                            MAX(ctr) AS ctr
+                        FROM campaign_daily_insights
+                        WHERE account_id = ? AND iso_date BETWEEN ? AND ?
+                        GROUP BY iso_date, ad_id, adset_id, campaign_name, adgroup_name, ad_name
+                        ORDER BY iso_date ASC, campaign_name ASC, adgroup_name ASC, ad_name ASC
+                        """,
+                        (acc_id, start_date, end_date),
+                    ).fetchall()
+                else:
+                    daily_rows = conn.execute(
+                        """
+                        SELECT * FROM campaign_daily_insights
+                        WHERE project_id = ? AND iso_date BETWEEN ? AND ?
+                        ORDER BY iso_date ASC, id ASC
+                        """,
+                        (pid, start_date, end_date),
+                    ).fetchall()
+
+                for d in daily_rows:
+                    d_keys = set(d.keys())
+                    d_adset_id = d["adset_id"] if "adset_id" in d_keys and d["adset_id"] else ""
+                    d_ad_id = d["ad_id"] if "ad_id" in d_keys and d["ad_id"] else ""
+                    d_ad_name = d["ad_name"] if "ad_name" in d_keys and d["ad_name"] else ""
+                    d_adset_name = d["adgroup_name"] or ""
+                    d_impr = int(d["impressions"] or 0)
+                    d_clicks = int(d["clicks"] or 0) if "clicks" in d_keys else 0
+                    d_ctr = float(d["ctr"] or 0) if "ctr" in d_keys and d["ctr"] else (
+                        round((d_clicks / d_impr) * 100, 2) if d_impr > 0 and d_clicks > 0 else 0
+                    )
+                    daily_list.append({
+                        "isoDate": d["iso_date"],
+                        "date": d["vn_date"],
+                        "campaignId": d["campaign_id"] if "campaign_id" in d_keys and d["campaign_id"] else "",
+                        "campaignName": d["campaign_name"],
+                        "adsetId": d_adset_id,
+                        "adsetName": d_adset_name,
+                        "adId": d_ad_id,
+                        "adName": d_ad_name,
+                        "name": d_ad_name or d_adset_name,
+                        "messages": int(d["messages"] or 0),
+                        "orders": int(d["orders"] or 0),
+                        "gmv": int(d["gmv"] or 0),
+                        "engagement": int(d["engagement"] or 0),
+                        "impressions": d_impr,
+                        "reach": int(d["reach"] or 0),
+                        "spend": int(d["spend"] or 0),
+                        "clicks": d_clicks,
+                        "cpc": int(d["cpc"] or 0),
+                        "ctr": d_ctr,
+                    })
+            else:
+                if use_account_fallback:
+                    compact_rows = conn.execute(
+                        """
+                        SELECT
+                            iso_date,
+                            MAX(vn_date) AS vn_date,
+                            SUM(messages) AS messages,
+                            SUM(orders) AS orders,
+                            SUM(gmv) AS gmv,
+                            SUM(engagement) AS engagement,
+                            SUM(impressions) AS impressions,
+                            SUM(reach) AS reach,
+                            SUM(spend) AS spend,
+                            SUM(clicks) AS clicks
+                        FROM (
+                            SELECT
+                                iso_date,
+                                MAX(vn_date) AS vn_date,
+                                MAX(messages) AS messages,
+                                MAX(orders) AS orders,
+                                MAX(gmv) AS gmv,
+                                MAX(engagement) AS engagement,
+                                MAX(impressions) AS impressions,
+                                MAX(reach) AS reach,
+                                MAX(spend) AS spend,
+                                MAX(clicks) AS clicks
+                            FROM campaign_daily_insights
+                            WHERE account_id = ? AND iso_date BETWEEN ? AND ?
+                            GROUP BY iso_date, ad_id, adset_id, campaign_name, adgroup_name, ad_name
+                        ) dedup
+                        GROUP BY iso_date
+                        ORDER BY iso_date ASC
+                        """,
+                        (acc_id, start_date, end_date),
+                    ).fetchall()
+                else:
+                    compact_rows = conn.execute(
+                        """
+                        SELECT
+                            iso_date,
+                            MAX(vn_date) AS vn_date,
+                            SUM(messages) AS messages,
+                            SUM(orders) AS orders,
+                            SUM(gmv) AS gmv,
+                            SUM(engagement) AS engagement,
+                            SUM(impressions) AS impressions,
+                            SUM(reach) AS reach,
+                            SUM(spend) AS spend,
+                            SUM(clicks) AS clicks
+                        FROM campaign_daily_insights
+                        WHERE project_id = ? AND iso_date BETWEEN ? AND ?
+                        GROUP BY iso_date
+                        ORDER BY iso_date ASC
+                        """,
+                        (pid, start_date, end_date),
+                    ).fetchall()
+
+                for d in compact_rows:
+                    d_spend = int(d["spend"] or 0)
+                    d_clicks = int(d["clicks"] or 0)
+                    d_eng = int(d["engagement"] or 0)
+                    d_cpc = round(d_spend / d_clicks) if d_clicks > 0 else (round(d_spend / d_eng) if d_eng > 0 else 0)
+                    daily_list.append({
+                        "isoDate": d["iso_date"],
+                        "date": d["vn_date"] or d["iso_date"],
+                        "spend": d_spend,
+                        "messages": int(d["messages"] or 0),
+                        "orders": int(d["orders"] or 0),
+                        "gmv": int(d["gmv"] or 0),
+                        "engagement": d_eng,
+                        "impressions": int(d["impressions"] or 0),
+                        "reach": int(d["reach"] or 0),
+                        "clicks": d_clicks,
+                        "cpc": d_cpc,
+                    })
+
+            coverage = compute_account_cache_coverage(acc_id, start_date, end_date, today_iso=today_iso)
+            compare_coverage = compute_account_cache_coverage(
+                acc_id, cmp_start, cmp_end, today_iso=today_iso, include_recent_refresh=False
+            )
+            out_by_pid[pid] = {
+                "campaigns": updated_campaigns,
+                "adGroups": updated_campaigns,
+                "dailyMetrics": daily_list,
+                "coverage": coverage,
+                "compareCoverage": compare_coverage,
+            }
+
+    return {
+        "projects": out_by_pid,
+        "compareStartDate": cmp_start,
+        "compareEndDate": cmp_end,
+    }
+
+
 def _derive_previous_window(start_date: str, end_date: str) -> tuple[str, str]:
     try:
         s_dt = datetime.strptime(start_date, "%Y-%m-%d").date()
@@ -1205,6 +2052,7 @@ def reset_all_db() -> dict:
             DELETE FROM batch_reports;
             DELETE FROM printed_reports;
             DELETE FROM scan_snapshots;
+            DELETE FROM account_daily_cache;
             DELETE FROM campaign_daily_insights;
             DELETE FROM campaigns;
             DELETE FROM projects;
