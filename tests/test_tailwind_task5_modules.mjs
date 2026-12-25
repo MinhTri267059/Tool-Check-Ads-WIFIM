@@ -120,6 +120,7 @@ test("/reports uses 2-pane 380px workbench, 4 <details> accordions, single .btn-
   assert.equal(html.includes("btn-outline-cyan"), false, "/reports must have zero .btn-outline-cyan");
   assert.equal(countPrimaryButtons(html), 1, "/reports must have exactly 1 .btn-primary");
   assert.ok(html.includes("Duyệt &amp; Xuất PDF") || html.includes("Duyệt & Xuất PDF"), "/reports primary CTA must be 'Duyệt & Xuất PDF'");
+  assert.ok(html.includes('data-rs-action="download-pdf"'), "/reports toolbar must include direct PDF download button");
   assert.ok(html.includes("studio-layout"), "/reports must render .studio-layout");
   assert.ok(html.includes("380px"), "/reports .studio-layout must configure 380px left workbench sidebar");
   assert.ok(html.includes('id="pdf-printable-area"'), "/reports must render #pdf-printable-area preview canvas");
@@ -244,6 +245,7 @@ test("/history renders unified single card with 3 tabs + history-search-input, z
   assert.equal(populatedHtml.includes("btn-outline-cyan"), false, "/history must have zero .btn-outline-cyan");
   assert.ok(populatedHtml.includes('id="history-search-input"'), "/history must render #history-search-input");
   assert.equal((populatedHtml.match(/data-history-tab="/g) || []).length, 3, "/history must render 3 tabs");
+  assert.ok(populatedHtml.includes('data-history-action="download-report"'), "/history must expose direct PDF download button per report");
   assert.equal(/\b(PK|FK|CREATE TABLE|INTEGER PRIMARY KEY)\b/.test(populatedHtml), false, "/history must have zero raw SQL PK/FK dumps");
   assert.ok(countSvgIcons(populatedHtml) <= 1, `populated /history must have <= 1 icon, got ${countSvgIcons(populatedHtml)}`);
   assert.equal(EMOJI_RE.test(populatedHtml), false, "/history must have zero emojis");

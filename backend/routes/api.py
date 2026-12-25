@@ -249,6 +249,34 @@ def handle_api_post(path_and_query: str, body: dict) -> tuple[int, dict[str, str
         }
         return _json_response(200, result)
 
+    if path == "/api/export-pdf":
+        sheet_html = str(body.get("sheetHtml") or "").strip()
+        if not sheet_html:
+            return _json_response(400, {"ok": False, "error": "Thiếu nội dung HTML báo cáo A4."})
+        pdf_name, pdf_bytes = pdf_zip.build_single_pdf_bytes({
+            "projectName": body.get("projectName") or "DU_AN",
+            "reportTitle": body.get("reportTitle") or "Báo cáo Facebook Ads",
+            "startDate": body.get("startDate") or "",
+            "endDate": body.get("endDate") or "",
+            "sheetHtml": sheet_html,
+        })
+        if not pdf_bytes or not pdf_name:
+            return _json_response(
+                422,
+                {
+                    "ok": False,
+                    "fallbackPrint": True,
+                    "error": "Máy chưa có trình duyệt Edge/Chrome để xuất file PDF trực tiếp; dùng hộp thoại In để lưu PDF.",
+                },
+            )
+        headers = {
+            "Content-Type": "application/pdf",
+            "Content-Disposition": f'attachment; filename="{pdf_name}"',
+            "X-Export-Filename": pdf_name,
+            "Content-Length": str(len(pdf_bytes)),
+        }
+        return 200, headers, pdf_bytes
+
     if path == "/api/export-batch-zip":
         batch_name = body.get("batchName") or "BAO_CAO_HANG_LOAT"
         items = body.get("items") or []

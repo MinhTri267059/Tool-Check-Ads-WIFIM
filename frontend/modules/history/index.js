@@ -2,7 +2,7 @@
  * Route Module: /history — Printed PDF Reports, Scan Snapshots Restore, Sync Audit Logs & Compact Storage Bar.
  */
 
-import { fetchDbStats, resetAppState } from "../../core/api.js";
+import { exportSinglePdf, fetchDbStats, resetAppState, triggerBlobDownload } from "../../core/api.js";
 import { escapeHtml, getLocalIsoDate } from "../../core/format.js";
 import { openHtmlPreviewModal, showToast } from "../../core/modals.js";
 import { EMPTY_CLEAN_STATE, store } from "../../core/store.js";
@@ -116,6 +116,34 @@ function triggerFallbackModalPrint() {
   }, 140);
 }
 
+async function handleDownloadPrintedReport(repId) {
+  const state = store.getState();
+  const rep = (state.printedReports || []).find((r) => r.id === repId);
+  if (!rep) {
+    showToast("Không tìm thấy hồ sơ báo cáo PDF đã lưu.", "warn");
+    return;
+  }
+  const sheetHtml = buildPrintedReportSheetHtml(rep);
+  showToast(`Đang tạo file PDF cho "${rep.projectName || rep.reportTitle || "báo cáo"}"...`, "info");
+  try {
+    const { blob, filename } = await exportSinglePdf({
+      projectName: rep.projectName || "DU_AN",
+      reportTitle: rep.reportTitle || rep.projectName || "Báo cáo Facebook Ads",
+      startDate: rep.startDate || "",
+      endDate: rep.endDate || "",
+      sheetHtml
+    });
+    triggerBlobDownload(blob, filename);
+    showToast(`Đã tải xuống ${filename}`, "ok");
+  } catch (err) {
+    showToast(err?.message || "Không tải được PDF trực tiếp; đang mở hộp thoại In.", "warn");
+    if (err?.fallbackPrint) {
+      const opened = printReportSheet(rep, sheetHtml);
+      if (!opened) triggerFallbackModalPrint();
+    }
+  }
+}
+
 function handlePreviewPrintedReport(repId, autoPrint = false) {
   const state = store.getState();
   const rep = (state.printedReports || []).find((r) => r.id === repId);
@@ -138,8 +166,15 @@ function handlePreviewPrintedReport(repId, autoPrint = false) {
     html: `<div class="pdf-a4-sheet">${sheetHtml}</div>`,
     actions: [
       {
-        label: "In lại PDF",
+        label: "Tải file PDF",
         className: "btn-primary btn-sm",
+        onClick: async () => {
+          await handleDownloadPrintedReport(rep.id);
+        }
+      },
+      {
+        label: "In lại PDF",
+        className: "btn-ghost btn-sm",
         onClick: () => {
           const opened = printReportSheet(rep, sheetHtml);
           if (!opened) {
@@ -365,6 +400,9 @@ export default {
       switch (action) {
         case "preview-report":
           handlePreviewPrintedReport(repId, false);
+          break;
+        case "download-report":
+          handleDownloadPrintedReport(repId);
           break;
         case "print-report":
           handlePreviewPrintedReport(repId, true);
