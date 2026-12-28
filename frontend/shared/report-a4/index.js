@@ -255,7 +255,7 @@ export function buildReportA4SheetHtml(reportData, opts = {}) {
 
   const page1RowsHtml =
     selectedGroups.length === 0
-      ? `<tr><td colspan="${showExtendedCols ? 10 : 7}" style="text-align:center; padding: 16px; color:#78716c;">${emptyTableMsg}</td></tr>`
+      ? `<tr><td colspan="${showExtendedCols ? 9 : 7}" style="text-align:center; padding: 16px; color:#78716c;">${emptyTableMsg}</td></tr>`
       : selectedGroups
           .map((g) => {
             const cprText = g.messages > 0 ? fmtVN(Math.round(g.spend / g.messages)) : "—";
@@ -268,7 +268,6 @@ export function buildReportA4SheetHtml(reportData, opts = {}) {
               <td>${fmtVN(g.impressions)}</td>
               <td>${fmtVN(g.reach)}</td>
               ${showExtendedCols ? `<td>${g.cpc ? fmtVN(g.cpc) : "—"}</td>` : ""}
-              ${showExtendedCols ? `<td>${g.gmv ? fmtVN(g.gmv) : "—"}</td>` : ""}
               <td>${fmtVN(g.spend)}</td>
               <td>${cprText}</td>
             </tr>
@@ -296,7 +295,6 @@ export function buildReportA4SheetHtml(reportData, opts = {}) {
         <td>${g.reach > 0 ? fmtVN(g.reach) : "—"}</td>
         <td>${g.impressions > 0 ? fmtVN(g.impressions) : "—"}</td>
         <td>${g.engagement > 0 ? fmtVN(g.engagement) : "—"}</td>
-        <td>${g.gmv > 0 ? `${fmtVN(g.gmv)} ₫` : "—"}</td>
         <td>${g.spend > 0 ? `${fmtVN(g.spend)} ₫` : "0 ₫"}</td>
         <td>${g.cpm > 0 ? `${fmtVN(g.cpm)} ₫` : "—"}</td>
         <td>${g.ctr > 0 ? `${String(g.ctr).replace(".", ",")}%` : "—"}</td>
@@ -308,7 +306,7 @@ export function buildReportA4SheetHtml(reportData, opts = {}) {
 
   const page3RowsHtml =
     dailyMetrics.length === 0
-      ? `<tr><td colspan="${showExtendedCols ? 11 : 8}" style="text-align:center; padding: 16px; color:#78716c;">Chưa có số liệu hàng ngày trong kỳ báo cáo.</td></tr>`
+      ? `<tr><td colspan="${showExtendedCols ? 10 : 8}" style="text-align:center; padding: 16px; color:#78716c;">Chưa có số liệu hàng ngày trong kỳ báo cáo.</td></tr>`
       : dailyMetrics
           .map((d) => {
             const cprText = d.messages > 0 ? fmtVN(Math.round(d.spend / d.messages)) : "—";
@@ -322,7 +320,6 @@ export function buildReportA4SheetHtml(reportData, opts = {}) {
               <td>${fmtVN(d.impressions)}</td>
               <td>${fmtVN(d.reach)}</td>
               ${showExtendedCols ? `<td>${d.cpc ? fmtVN(d.cpc) : "—"}</td>` : ""}
-              ${showExtendedCols ? `<td>${d.gmv ? fmtVN(d.gmv) : "—"}</td>` : ""}
               <td>${cprText}</td>
               <td>${fmtVN(d.spend)}</td>
             </tr>
@@ -395,7 +392,6 @@ export function buildReportA4SheetHtml(reportData, opts = {}) {
             <th>Hiển thị</th>
             <th>Tiếp cận</th>
             ${showExtendedCols ? `<th>CPC</th>` : ""}
-            ${showExtendedCols ? `<th>GMV</th>` : ""}
             <th>Chi phí</th>
             <th>CP/KQ</th>
           </tr>
@@ -452,7 +448,6 @@ export function buildReportA4SheetHtml(reportData, opts = {}) {
               <th>Tiếp<br/>cận</th>
               <th>Hiển<br/>thị</th>
               <th>Tương<br/>tác</th>
-              <th>GMV<br/>(Doanh thu)</th>
               <th>Số tiền<br/>đã chi tiêu</th>
               <th>CPM</th>
               <th>CTR</th>
@@ -470,7 +465,6 @@ export function buildReportA4SheetHtml(reportData, opts = {}) {
               <td>${fmtVN(totals.reach)}</td>
               <td>${fmtVN(totals.impressions)}</td>
               <td>${fmtVN(totals.engagement)}</td>
-              <td>${fmtVN(totals.gmv)} ₫</td>
               <td>${fmtVN(totals.spend)} ₫</td>
               <td>${fmtVN(totals.avgCpm)} ₫</td>
               <td>${String(totals.avgCtr).replace(".", ",")}%</td>
@@ -503,7 +497,6 @@ export function buildReportA4SheetHtml(reportData, opts = {}) {
             <th>Hiển thị</th>
             <th>Tiếp cận</th>
             ${showExtendedCols ? `<th>CPC</th>` : ""}
-            ${showExtendedCols ? `<th>GMV</th>` : ""}
             <th>CP/KQ</th>
             <th>Chi phí</th>
           </tr>

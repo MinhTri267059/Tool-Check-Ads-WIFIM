@@ -437,7 +437,7 @@ export function renderReportStudioView({
                 </label>
                 <label class="studio-check-row">
                   <input type="checkbox" id="toggle-pdf-extended-cols" ${opts.showExtendedCols ? "checked" : ""} />
-                  <span>Hiển thị cột mở rộng (Tên chiến dịch, CPC, GMV)</span>
+                  <span>Hiển thị cột mở rộng (Tên chiến dịch, CPC)</span>
                 </label>
                 <label class="studio-check-row">
                   <input type="checkbox" id="toggle-page2-meta" ${opts.showPage2 ? "checked" : ""} />
