@@ -33,6 +33,79 @@ import {
 } from "../../shared/charts/dashboard-charts.js";
 import { icon } from "../../shared/icons.js";
 
+export const DASHBOARD_FIELDS_STORAGE_KEY = "seline_dashboard_visible_fields_v1";
+
+export const DASHBOARD_FIELD_DEFINITIONS = [
+  { key: "scopeFilter", label: "Bộ lọc Đang chạy / Tất cả", group: "Thanh công cụ" },
+  { key: "metaSummary", label: "Tóm tắt Dự án · TK Ads · Kỳ", group: "Thanh công cụ" },
+  { key: "quickActions", label: "Nút Chọn dự án / Báo cáo hàng loạt", group: "Thanh công cụ" },
+  { key: "cacheBanner", label: "Thanh trạng thái bộ nhớ máy", group: "Thanh công cụ" },
+  { key: "kpiSpend", label: "KPI Chi phí hệ thống", group: "Thẻ chỉ số KPI" },
+  { key: "kpiMessages", label: "KPI Tin nhắn", group: "Thẻ chỉ số KPI" },
+  { key: "kpiCpr", label: "KPI CP/KQ trung bình", group: "Thẻ chỉ số KPI" },
+  { key: "kpiReach", label: "KPI Tiếp cận & CTR", group: "Thẻ chỉ số KPI" },
+  { key: "kpiGmv", label: "KPI GMV & ROAS", group: "Thẻ chỉ số KPI" }
+];
+
+export const DEFAULT_DASHBOARD_FIELDS = Object.freeze({
+  scopeFilter: true,
+  metaSummary: true,
+  quickActions: true,
+  cacheBanner: true,
+  kpiSpend: true,
+  kpiMessages: true,
+  kpiCpr: true,
+  kpiReach: true,
+  kpiGmv: true
+});
+
+export function normalizeDashboardVisibleFields(raw) {
+  const out = { ...DEFAULT_DASHBOARD_FIELDS };
+  if (raw && typeof raw === "object") {
+    for (const def of DASHBOARD_FIELD_DEFINITIONS) {
+      if (typeof raw[def.key] === "boolean") {
+        out[def.key] = raw[def.key];
+      }
+    }
+  }
+  return out;
+}
+
+export function loadDashboardVisibleFields() {
+  try {
+    if (typeof localStorage !== "undefined") {
+      const saved = localStorage.getItem(DASHBOARD_FIELDS_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === "object") {
+          return {
+            fields: normalizeDashboardVisibleFields(parsed),
+            hasSavedPrefs: true
+          };
+        }
+      }
+    }
+  } catch (_) {
+    // Ignore storage access errors in SSR/private contexts
+  }
+  return {
+    fields: { ...DEFAULT_DASHBOARD_FIELDS },
+    hasSavedPrefs: false
+  };
+}
+
+export function saveDashboardVisibleFields(fields) {
+  const normalized = normalizeDashboardVisibleFields(fields);
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(DASHBOARD_FIELDS_STORAGE_KEY, JSON.stringify(normalized));
+    }
+  } catch (_) {
+    // Ignore storage access errors
+  }
+  return normalized;
+}
+
 function calcWindowDaysCount(startDate, endDate, projects = []) {
   const m1 = String(startDate || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
   const m2 = String(endDate || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
@@ -284,32 +357,45 @@ export function renderDashboardEmptyView({ accountsCount = 0 } = {}) {
   `;
 }
 
-function renderSystemKpiCardsHtml(totals, daysCount) {
+function renderSystemKpiCardsHtml(
+  totals,
+  daysCount,
+  fields = DEFAULT_DASHBOARD_FIELDS,
+  hasExplicitFields = false
+) {
   const hasGmv = Number(totals.gmv) > 0;
-  const cards = [
-    {
+  const f = normalizeDashboardVisibleFields(fields);
+  const cards = [];
+
+  if (f.kpiSpend) {
+    cards.push({
       label: "Chi phí hệ thống",
       value: fmtCurrency(totals.spend),
       subline: `${fmtVN(totals.spendingProjectsCount)}/${fmtVN(totals.projectCount)} dự án có chi phí · ${daysCount} ngày`
-    },
-    {
+    });
+  }
+  if (f.kpiMessages) {
+    cards.push({
       label: "Tin nhắn",
       value: fmtVN(totals.messages),
       subline: `${fmtVN(totals.activeAdSetCount)}/${fmtVN(totals.totalAdSetCount)} nhóm QC chạy${totals.orders > 0 ? ` · ${fmtVN(totals.orders)} đơn` : ""}`
-    },
-    {
+    });
+  }
+  if (f.kpiCpr) {
+    cards.push({
       label: "CP/KQ trung bình",
       value: totals.cpr > 0 ? fmtCurrency(totals.cpr) : "—",
       subline: totals.messages > 0 ? "Chi phí / Tin nhắn toàn hệ thống" : "Chưa phát sinh kết quả"
-    },
-    {
+    });
+  }
+  if (f.kpiReach) {
+    cards.push({
       label: "Tiếp cận & CTR",
       value: fmtVN(totals.reach),
       subline: `Hiển thị ${fmtCompactVN(totals.impressions)} · CTR ${totals.avgCtr}%`
-    }
-  ];
-
-  if (hasGmv) {
+    });
+  }
+  if (f.kpiGmv && (hasGmv || hasExplicitFields)) {
     cards.push({
       label: "GMV & ROAS",
       value: fmtCurrency(totals.gmv),
@@ -317,9 +403,18 @@ function renderSystemKpiCardsHtml(totals, daysCount) {
     });
   }
 
-  const gridColsCls = hasGmv
-    ? "grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4"
-    : "grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4";
+  if (cards.length === 0) {
+    return "";
+  }
+
+  const gridColsMap = {
+    1: "grid grid-cols-1 gap-4",
+    2: "grid grid-cols-1 sm:grid-cols-2 gap-4",
+    3: "grid grid-cols-1 sm:grid-cols-3 gap-4",
+    4: "grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4",
+    5: "grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4"
+  };
+  const gridColsCls = gridColsMap[cards.length] || gridColsMap[4];
 
   return `
     <section class="${gridColsCls}" aria-label="Chỉ số tổng hợp toàn hệ thống">
@@ -335,6 +430,130 @@ function renderSystemKpiCardsHtml(totals, daysCount) {
         )
         .join("")}
     </section>
+  `;
+}
+
+export function renderDashboardTopSectionHtml({
+  computed,
+  filter = {},
+  uiState = {}
+}) {
+  const { onlyActive, systemTotals, daysCount } = computed;
+  const loadedPrefs =
+    uiState.visibleFields != null
+      ? {
+          fields: normalizeDashboardVisibleFields(uiState.visibleFields),
+          hasSavedPrefs: uiState.hasExplicitFields === true
+        }
+      : loadDashboardVisibleFields();
+  const fields = loadedPrefs.fields;
+  const fieldMenuOpen = Boolean(uiState.fieldMenuOpen);
+
+  const windowCacheState = uiState.windowCacheState || store.getWindowCacheState();
+  const coverageSummary = summarizeCoverageAcrossProjects(
+    computed.slicedProjects || [],
+    windowCacheState
+  );
+  const cacheBannerHtml = fields.cacheBanner
+    ? buildCacheCoverageBannerHtml(coverageSummary, windowCacheState?.syncProgress || null)
+    : "";
+
+  const windowLabel = formatDateTimeRangeLabel(
+    filter.startDate || "",
+    filter.startTime || "00:00",
+    filter.endDate || "",
+    filter.endTime || "23:59"
+  );
+
+  const enabledFieldCount = DASHBOARD_FIELD_DEFINITIONS.reduce(
+    (cnt, d) => cnt + (fields[d.key] ? 1 : 0),
+    0
+  );
+
+  let lastGroup = "";
+  const fieldOptionsHtml = DASHBOARD_FIELD_DEFINITIONS.map((def) => {
+    const groupHeader =
+      def.group !== lastGroup
+        ? `<div class="dash-field-group-label">${escapeHtml(def.group)}</div>`
+        : "";
+    lastGroup = def.group;
+    return `
+      ${groupHeader}
+      <label class="dash-field-option">
+        <input type="checkbox" data-dash-field="${def.key}" ${fields[def.key] ? "checked" : ""} />
+        <span>${escapeHtml(def.label)}</span>
+      </label>
+    `;
+  }).join("");
+
+  const scopePillHtml = fields.scopeFilter
+    ? `
+      <div class="tab-pill-group" role="group" aria-label="Bộ lọc trạng thái nhóm quảng cáo">
+        <button type="button" class="tab-pill sm ${onlyActive ? "active" : ""}" data-dash-action="set-activity" data-activity="active_only">
+          Chỉ nhóm đang hoạt động
+        </button>
+        <button type="button" class="tab-pill sm ${!onlyActive ? "active" : ""}" data-dash-action="set-activity" data-activity="all">
+          Tất cả nhóm QC
+        </button>
+      </div>
+    `
+    : "";
+
+  const metaSummaryHtml = fields.metaSummary
+    ? `<span class="muted-text num">${fmtVN(systemTotals.projectCount)} dự án · ${fmtVN(systemTotals.accountCount)} TK Ads · Kỳ: ${escapeHtml(windowLabel)}</span>`
+    : "";
+
+  const quickButtonsHtml = fields.quickActions
+    ? `
+      <button type="button" class="btn-ghost btn-sm" data-dash-action="open-report-picker">
+        Chọn dự án báo cáo
+      </button>
+      <button type="button" class="btn-ghost btn-sm" data-dash-action="open-create-batch">
+        Báo cáo hàng loạt
+      </button>
+    `
+    : "";
+
+  const kpiHtml = renderSystemKpiCardsHtml(
+    systemTotals,
+    daysCount,
+    fields,
+    loadedPrefs.hasSavedPrefs
+  );
+
+  return `
+    <div id="dash-top-zone" class="dash-top-zone">
+      <div class="dashboard-toolbar-row">
+        <div class="flex items-center gap-3 flex-wrap">
+          ${scopePillHtml}
+          ${metaSummaryHtml}
+        </div>
+
+        <div class="dashboard-quick-actions">
+          ${quickButtonsHtml}
+          <div class="dash-field-menu-wrap">
+            <button
+              type="button"
+              id="dash-field-menu-btn"
+              class="btn-ghost btn-sm"
+              data-dash-action="toggle-field-menu"
+              aria-expanded="${fieldMenuOpen ? "true" : "false"}"
+              aria-haspopup="true"
+            >Trường hiển thị (${enabledFieldCount}/${DASHBOARD_FIELD_DEFINITIONS.length})</button>
+            <div id="dash-field-menu" class="dash-field-menu" ${fieldMenuOpen ? "" : "hidden"}>
+              <div class="dash-field-menu-head">
+                <button type="button" class="dash-field-preset-btn" data-dash-action="fields-default">Hiện tất cả (9)</button>
+                <button type="button" class="dash-field-preset-btn" data-dash-action="fields-kpi-only">Chỉ thẻ KPI</button>
+              </div>
+              <div class="dash-field-menu-list">${fieldOptionsHtml}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      ${cacheBannerHtml}
+      ${kpiHtml}
+    </div>
   `;
 }
 
@@ -728,52 +947,13 @@ export function renderDashboardView(arg1 = {}, arg2, arg3) {
     return renderDashboardEmptyView({ accountsCount: accounts.length });
   }
 
-  const { onlyActive, systemTotals, projectRows, operational, daysCount } = computed;
-  const windowCacheState = uiState.windowCacheState || store.getWindowCacheState();
-  const coverageSummary = summarizeCoverageAcrossProjects(
-    computed.slicedProjects || [],
-    windowCacheState
-  );
-  const cacheBannerHtml = buildCacheCoverageBannerHtml(
-    coverageSummary,
-    windowCacheState?.syncProgress || null
-  );
-  const windowLabel = formatDateTimeRangeLabel(
-    filter.startDate || "",
-    filter.startTime || "00:00",
-    filter.endDate || "",
-    filter.endTime || "23:59"
-  );
+  const { projectRows, operational } = computed;
 
   return `
     <div class="dashboard-module">
-      <div class="dashboard-toolbar-row">
-        <div class="flex items-center gap-3 flex-wrap">
-          <div class="tab-pill-group" role="group" aria-label="Bộ lọc trạng thái nhóm quảng cáo">
-            <button type="button" class="tab-pill sm ${onlyActive ? "active" : ""}" data-dash-action="set-activity" data-activity="active_only">
-              Chỉ nhóm đang hoạt động
-            </button>
-            <button type="button" class="tab-pill sm ${!onlyActive ? "active" : ""}" data-dash-action="set-activity" data-activity="all">
-              Tất cả nhóm QC
-            </button>
-          </div>
-          <span class="muted-text num">${fmtVN(systemTotals.projectCount)} dự án · ${fmtVN(systemTotals.accountCount)} TK Ads · Kỳ: ${escapeHtml(windowLabel)}</span>
-        </div>
-
-        <div class="dashboard-quick-actions">
-          <button type="button" class="btn-ghost btn-sm" data-dash-action="open-report-picker">
-            Chọn dự án báo cáo
-          </button>
-          <button type="button" class="btn-ghost btn-sm" data-dash-action="open-create-batch">
-            Báo cáo hàng loạt
-          </button>
-        </div>
-      </div>
-
-      ${cacheBannerHtml}
-      ${renderSystemKpiCardsHtml(systemTotals, daysCount)}
+      ${renderDashboardTopSectionHtml({ computed, filter, uiState })}
       ${renderChartsGridHtml(computed, uiState)}
-      ${renderProjectsComparisonTableHtml(projectRows, systemTotals)}
+      ${renderProjectsComparisonTableHtml(projectRows, computed.systemTotals)}
       ${renderOperationalInsightsHtml(operational, uiState)}
     </div>
   `;

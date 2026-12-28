@@ -6,8 +6,12 @@ import dashboardModule, {
 } from "../frontend/modules/dashboard/index.js";
 import {
   computeDashboardModel,
+  DASHBOARD_FIELD_DEFINITIONS,
+  DASHBOARD_FIELDS_STORAGE_KEY,
+  loadDashboardVisibleFields,
   renderDashboardEmptyView,
-  renderDashboardView
+  renderDashboardView,
+  saveDashboardVisibleFields
 } from "../frontend/modules/dashboard/view.js";
 
 const EMOJI_RE = /\p{Extended_Pictographic}/u;
@@ -239,4 +243,73 @@ test("Task 3: module contract preserved", () => {
   assert.equal(defaultExport.cssUrl, "/frontend/modules/dashboard/style.css");
   assert.equal(typeof dashboardModule.mount, "function");
   assert.equal(typeof dashboardModule.unmount, "function");
+});
+
+test("Task 3: dashboard top summary fields can be toggled via checklist and persisted in localStorage", () => {
+  const memStore = new Map();
+  const prevStorage = globalThis.localStorage;
+  globalThis.localStorage = {
+    getItem: (k) => (memStore.has(k) ? memStore.get(k) : null),
+    setItem: (k, v) => memStore.set(k, String(v)),
+    removeItem: (k) => memStore.delete(k)
+  };
+
+  try {
+    const initial = loadDashboardVisibleFields();
+    assert.equal(initial.hasSavedPrefs, false);
+
+    saveDashboardVisibleFields({
+      scopeFilter: false,
+      metaSummary: false,
+      quickActions: false,
+      cacheBanner: false,
+      kpiSpend: true,
+      kpiMessages: true,
+      kpiCpr: false,
+      kpiReach: false,
+      kpiGmv: false
+    });
+
+    assert.ok(memStore.has(DASHBOARD_FIELDS_STORAGE_KEY));
+    const reloaded = loadDashboardVisibleFields();
+    assert.equal(reloaded.hasSavedPrefs, true);
+    assert.equal(reloaded.fields.scopeFilter, false);
+    assert.equal(reloaded.fields.kpiSpend, true);
+    assert.equal(reloaded.fields.kpiMessages, true);
+    assert.equal(reloaded.fields.kpiCpr, false);
+    assert.equal(reloaded.fields.kpiGmv, false);
+
+    const filter = {
+      startDate: "2026-12-01",
+      endDate: "2026-12-14",
+      startTime: "00:00",
+      endTime: "23:59",
+      activityFilter: "active_only"
+    };
+    const state = makeDashboardState({ gmv: 15982000 });
+    const model = computeDashboardModel(state, filter, {});
+    const html = renderDashboardView(model, filter, {});
+
+    assert.ok(html.includes('id="dash-field-menu-btn"'));
+    assert.ok(html.includes(`Trường hiển thị (2/${DASHBOARD_FIELD_DEFINITIONS.length})`));
+    assert.equal((html.match(/data-dash-field="/g) || []).length, DASHBOARD_FIELD_DEFINITIONS.length);
+    assert.equal((html.match(/class="kpi-card\b/g) || []).length, 2);
+    const menuStart = html.indexOf('id="dash-field-menu"');
+    const menuEnd = html.indexOf("</div>\n        </div>", menuStart);
+    const htmlWithoutMenu =
+      menuStart > -1 && menuEnd > menuStart ? html.slice(0, menuStart) + html.slice(menuEnd) : html;
+    assert.ok(htmlWithoutMenu.includes("Chi phí hệ thống"));
+    assert.ok(htmlWithoutMenu.includes("Tin nhắn"));
+    assert.equal(htmlWithoutMenu.includes("CP/KQ trung bình"), false);
+    assert.equal(htmlWithoutMenu.includes("GMV &amp; ROAS"), false);
+    assert.equal(htmlWithoutMenu.includes("Chỉ nhóm đang hoạt động"), false);
+    assert.equal(htmlWithoutMenu.includes("Chọn dự án báo cáo"), false);
+    assert.equal((html.match(/<svg\b/g) || []).length, 0);
+  } finally {
+    if (prevStorage === undefined) {
+      delete globalThis.localStorage;
+    } else {
+      globalThis.localStorage = prevStorage;
+    }
+  }
 });

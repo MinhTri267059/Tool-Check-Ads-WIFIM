@@ -12,13 +12,25 @@ import {
 } from "../../core/modals.js";
 import { store } from "../../core/store.js";
 import { mountChart } from "../../shared/charts/index.js";
-import { computeDashboardModel, renderDashboardView } from "./view.js";
+import {
+  computeDashboardModel,
+  DASHBOARD_FIELD_DEFINITIONS,
+  DEFAULT_DASHBOARD_FIELDS,
+  loadDashboardVisibleFields,
+  renderDashboardEmptyView,
+  renderDashboardTopSectionHtml,
+  renderDashboardView,
+  saveDashboardVisibleFields
+} from "./view.js";
 
 let mountedEl = null;
 let routeCtx = null;
 let unsubscribe = null;
 let filterChangeHandler = null;
 let clickHandler = null;
+let changeHandler = null;
+let documentClickHandler = null;
+let keydownHandler = null;
 
 const chartHandles = {
   a1: null,
@@ -31,7 +43,10 @@ const uiState = {
   a2Metric: "messages",
   a2Limit: 10,
   showAllAlerts: false,
-  showAllHighlights: false
+  showAllHighlights: false,
+  fieldMenuOpen: false,
+  visibleFields: { ...DEFAULT_DASHBOARD_FIELDS },
+  hasExplicitFields: false
 };
 
 let lastRenderKey = "";
@@ -116,6 +131,43 @@ function buildRenderKey(state, filter) {
   });
 }
 
+function syncFieldMenuDom() {
+  if (!mountedEl) return;
+  const menuEl = mountedEl.querySelector("#dash-field-menu");
+  const btnEl = mountedEl.querySelector("#dash-field-menu-btn");
+  const enabledCount = DASHBOARD_FIELD_DEFINITIONS.reduce(
+    (cnt, d) => cnt + (uiState.visibleFields?.[d.key] ? 1 : 0),
+    0
+  );
+  if (menuEl) {
+    menuEl.hidden = !uiState.fieldMenuOpen;
+  }
+  if (btnEl) {
+    btnEl.setAttribute("aria-expanded", uiState.fieldMenuOpen ? "true" : "false");
+    btnEl.textContent = `Trường hiển thị (${enabledCount}/${DASHBOARD_FIELD_DEFINITIONS.length})`;
+  }
+}
+
+function refreshTopZoneDomOnly() {
+  if (!mountedEl) return;
+  const topZoneEl = mountedEl.querySelector("#dash-top-zone");
+  if (!topZoneEl) {
+    render(true);
+    return;
+  }
+  const state = store.getState();
+  const filter = store.getDashboardFilter();
+  const computed = computeDashboardModel(state, filter, {
+    ...uiState,
+    sliceFn: store.resolveProjectForWindow
+  });
+  topZoneEl.outerHTML = renderDashboardTopSectionHtml({
+    computed,
+    filter,
+    uiState
+  });
+}
+
 function render(force = false) {
   if (!mountedEl) return;
   const state = store.getState();
@@ -151,6 +203,10 @@ export default {
     mountedEl = outletEl;
     routeCtx = ctx;
     lastRenderKey = "";
+    const loadedPrefs = loadDashboardVisibleFields();
+    uiState.visibleFields = loadedPrefs.fields;
+    uiState.hasExplicitFields = loadedPrefs.hasSavedPrefs;
+    uiState.fieldMenuOpen = false;
 
     render(true);
 
@@ -230,6 +286,35 @@ export default {
             render(true);
             return;
           }
+          case "toggle-field-menu": {
+            uiState.fieldMenuOpen = !uiState.fieldMenuOpen;
+            syncFieldMenuDom();
+            return;
+          }
+          case "fields-default": {
+            uiState.visibleFields = { ...DEFAULT_DASHBOARD_FIELDS };
+            uiState.hasExplicitFields = true;
+            saveDashboardVisibleFields(uiState.visibleFields);
+            refreshTopZoneDomOnly();
+            return;
+          }
+          case "fields-kpi-only": {
+            uiState.visibleFields = {
+              scopeFilter: false,
+              metaSummary: false,
+              quickActions: false,
+              cacheBanner: false,
+              kpiSpend: true,
+              kpiMessages: true,
+              kpiCpr: true,
+              kpiReach: true,
+              kpiGmv: true
+            };
+            uiState.hasExplicitFields = true;
+            saveDashboardVisibleFields(uiState.visibleFields);
+            refreshTopZoneDomOnly();
+            return;
+          }
           default:
             return;
         }
@@ -242,12 +327,48 @@ export default {
       }
     };
 
+    changeHandler = (e) => {
+      const target = e.target;
+      if (!target) return;
+      const fieldKey = target.getAttribute?.("data-dash-field");
+      if (!fieldKey || !(fieldKey in DEFAULT_DASHBOARD_FIELDS)) return;
+      uiState.visibleFields = {
+        ...uiState.visibleFields,
+        [fieldKey]: Boolean(target.checked)
+      };
+      uiState.hasExplicitFields = true;
+      uiState.fieldMenuOpen = true;
+      saveDashboardVisibleFields(uiState.visibleFields);
+      refreshTopZoneDomOnly();
+    };
+
+    if (typeof document !== "undefined") {
+      documentClickHandler = (e) => {
+        if (!uiState.fieldMenuOpen || !mountedEl) return;
+        const wrap = mountedEl.querySelector(".dash-field-menu-wrap");
+        if (wrap && !wrap.contains(e.target)) {
+          uiState.fieldMenuOpen = false;
+          syncFieldMenuDom();
+        }
+      };
+      keydownHandler = (e) => {
+        if (e.key === "Escape" && uiState.fieldMenuOpen) {
+          uiState.fieldMenuOpen = false;
+          syncFieldMenuDom();
+        }
+      };
+      document.addEventListener("click", documentClickHandler);
+      document.addEventListener("keydown", keydownHandler);
+    }
+
     outletEl.addEventListener("click", clickHandler);
+    outletEl.addEventListener("change", changeHandler);
   },
 
   unmount() {
     disposeAllCharts();
     lastRenderKey = "";
+    uiState.fieldMenuOpen = false;
 
     if (unsubscribe) {
       unsubscribe();
@@ -257,9 +378,25 @@ export default {
       window.removeEventListener("seline:filter-change", filterChangeHandler);
       filterChangeHandler = null;
     }
-    if (mountedEl && clickHandler) {
-      mountedEl.removeEventListener("click", clickHandler);
-      clickHandler = null;
+    if (typeof document !== "undefined") {
+      if (documentClickHandler) {
+        document.removeEventListener("click", documentClickHandler);
+        documentClickHandler = null;
+      }
+      if (keydownHandler) {
+        document.removeEventListener("keydown", keydownHandler);
+        keydownHandler = null;
+      }
+    }
+    if (mountedEl) {
+      if (clickHandler) {
+        mountedEl.removeEventListener("click", clickHandler);
+        clickHandler = null;
+      }
+      if (changeHandler) {
+        mountedEl.removeEventListener("change", changeHandler);
+        changeHandler = null;
+      }
     }
     mountedEl = null;
     routeCtx = null;
