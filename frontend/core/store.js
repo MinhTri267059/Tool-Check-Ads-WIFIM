@@ -210,6 +210,16 @@ export function createStore(initialState = EMPTY_CLEAN_STATE) {
     activityFilter: "active_only"
   };
 
+  let windowCache = {
+    startDate: "",
+    endDate: "",
+    compareStartDate: "",
+    compareEndDate: "",
+    loading: false,
+    syncProgress: null,
+    projectsById: {}
+  };
+
   const listeners = new Set();
   let persistTimer = null;
 
@@ -226,7 +236,20 @@ export function createStore(initialState = EMPTY_CLEAN_STATE) {
   function writeLocalCache() {
     try {
       if (typeof localStorage !== "undefined") {
-        localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(state));
+        const hasOversizedDaily = (state.projects || []).some(
+          (p) => Array.isArray(p?.dailyMetrics) && p.dailyMetrics.length > 400
+        );
+        const payloadToCache = hasOversizedDaily
+          ? {
+              ...state,
+              projects: (state.projects || []).map((p) =>
+                Array.isArray(p?.dailyMetrics) && p.dailyMetrics.length > 400
+                  ? { ...p, dailyMetrics: [] }
+                  : p
+              )
+            }
+          : state;
+        localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(payloadToCache));
       }
     } catch (_) {
       // Ignore storage quota or SSR errors
@@ -308,6 +331,52 @@ export function createStore(initialState = EMPTY_CLEAN_STATE) {
     });
   }
 
+  function getWindowCacheState() {
+    return windowCache;
+  }
+
+  function setWindowCacheState(patch) {
+    windowCache = { ...windowCache, ...(patch || {}) };
+    notify();
+    return windowCache;
+  }
+
+  function resolveProjectForWindow(project, startDate, endDate) {
+    if (!project) return null;
+    const effStart = startDate || project.startDate || "";
+    const effEnd = endDate || project.endDate || "";
+    const hit = windowCache.projectsById?.[project.id];
+    const hitRows = Array.isArray(hit?.campaigns)
+      ? hit.campaigns
+      : Array.isArray(hit?.adGroups)
+      ? hit.adGroups
+      : null;
+    if (
+      hit &&
+      windowCache.startDate === effStart &&
+      windowCache.endDate === effEnd &&
+      hitRows
+    ) {
+      return {
+        ...project,
+        startDate: effStart,
+        endDate: effEnd,
+        dateRange: formatDateTimeRangeLabel(
+          effStart,
+          project.startTime || "00:00",
+          effEnd,
+          project.endTime || "23:59"
+        ),
+        adGroups: hitRows.map((g) => ({ ...g })),
+        dailyMetrics: (hit.dailyMetrics || []).map((d) => ({ ...d })),
+        cacheCoverage: hit.coverage || null,
+        compareCoverage: hit.compareCoverage || null,
+        _isWindowSlice: true
+      };
+    }
+    return sliceProjectForWindow(project, startDate, endDate);
+  }
+
   return {
     getState,
     setState,
@@ -317,9 +386,16 @@ export function createStore(initialState = EMPTY_CLEAN_STATE) {
     setCurrentProjectId,
     getDashboardFilter,
     setDashboardFilter,
+    getWindowCacheState,
+    setWindowCacheState,
+    resolveProjectForWindow,
     sliceProjectForWindow,
     persist
   };
 }
 
 export const store = createStore();
+
+export function resolveProjectForWindow(project, startDate, endDate, customStore = store) {
+  return customStore.resolveProjectForWindow(project, startDate, endDate);
+}

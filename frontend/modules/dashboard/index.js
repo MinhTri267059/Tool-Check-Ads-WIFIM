@@ -137,7 +137,7 @@ function render(force = false) {
 
   const model = computeDashboardModel(state, filter, {
     ...uiState,
-    sliceFn: store.sliceProjectForWindow
+    sliceFn: store.resolveProjectForWindow
   });
   mountedEl.innerHTML = renderDashboardView({ state, filter, uiState, model });
   mountChartsFromModel(model);

@@ -1228,3 +1228,77 @@ dialog.seline-dialog::backdrop {
 .spinning svg {
   animation: spinIcon 0.7s linear infinite;
 }
+
+/* ==========================================================================
+   SQLite Cache Coverage Banner & Progressive Sync Progress Bar
+   ========================================================================== */
+
+.cache-coverage-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: var(--radius-cards);
+  border: 1px solid var(--color-stone-border);
+  background-color: var(--color-pure-white);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--color-ink-black);
+}
+
+.cache-coverage-banner.is-partial {
+  background-color: #fffbeb;
+  border-color: #fde68a;
+}
+
+.cache-coverage-banner.is-complete {
+  background-color: #ecfdf5;
+  border-color: #a7f3d0;
+}
+
+.cache-coverage-banner.is-syncing {
+  background-color: #eff6ff;
+  border-color: #dbeafe;
+}
+
+.cache-banner-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 320px;
+}
+
+.cache-banner-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.cache-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.cache-progress-track {
+  width: 100%;
+  max-width: 380px;
+  height: 6px;
+  border-radius: 999px;
+  background-color: #dbeafe;
+  overflow: hidden;
+}
+
+.cache-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background-color: var(--color-cyan-signal);
+  transition: width 0.2s ease;
+}

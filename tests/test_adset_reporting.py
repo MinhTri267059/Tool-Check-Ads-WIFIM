@@ -748,6 +748,41 @@ class BackendModularRoutingAndSecurityTests(unittest.TestCase):
             self.assertIn("Be Vietnam Pro", doc)
             self.assertIn("size: A4 portrait", doc)
 
+    def test_api_export_pdf_returns_pdf_or_clean_fallback_print_flag(self):
+        import json
+        from unittest import mock
+        from backend.routes import api
+
+        status_400, _, raw_400 = api.handle_api_post("/api/export-pdf", {"projectName": "Test"})
+        self.assertEqual(status_400, 400)
+        self.assertFalse(json.loads(raw_400.decode("utf-8"))["ok"])
+
+        with mock.patch("backend.services.pdf_zip.build_single_pdf_bytes", return_value=("BAO_CAO_TEST.pdf", b"%PDF-1.4\n%fake")):
+            status_ok, hdrs_ok, raw_ok = api.handle_api_post(
+                "/api/export-pdf",
+                {
+                    "projectName": "Test",
+                    "reportTitle": "Báo cáo Test",
+                    "sheetHtml": "<div class='pdf-theme-modern'>Test</div>",
+                },
+            )
+            self.assertEqual(status_ok, 200)
+            self.assertEqual(hdrs_ok["Content-Type"], "application/pdf")
+            self.assertEqual(hdrs_ok["X-Export-Filename"], "BAO_CAO_TEST.pdf")
+            self.assertTrue(raw_ok.startswith(b"%PDF-1.4"))
+
+        with mock.patch("backend.services.pdf_zip.build_single_pdf_bytes", return_value=(None, None)):
+            status_fb, _, raw_fb = api.handle_api_post(
+                "/api/export-pdf",
+                {
+                    "projectName": "Test",
+                    "sheetHtml": "<div>Test</div>",
+                },
+            )
+            self.assertEqual(status_fb, 422)
+            payload_fb = json.loads(raw_fb.decode("utf-8"))
+            self.assertTrue(payload_fb["fallbackPrint"])
+
 
 if __name__ == "__main__":
     unittest.main()
